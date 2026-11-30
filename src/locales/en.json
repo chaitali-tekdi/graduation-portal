@@ -1843,9 +1843,7 @@
     },
     "participantsReport": {
       "title": "Participants",
-      "description": "Participant reports across provinces and sites",
-      "sampleTitle": "Participants report",
-      "sampleText": "This is a sample page. The report content will be added soon."
+      "description": "Participant reports across provinces and sites"
     }
   },
   "observation": {
