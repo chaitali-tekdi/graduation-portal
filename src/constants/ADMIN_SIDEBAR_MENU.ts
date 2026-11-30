@@ -39,14 +39,7 @@ export const REPORTS_AND_DASHBOARDS_MENU_ITEM: SidebarMenuItem = {
 };
 
 export const MAIN_MENU_ITEMS: SidebarMenuItem[] = [
-  REPORTS_AND_DASHBOARDS_MENU_ITEM,
-  // Dashboard is hidden from menu but still accessible via /admin-dashboard URL
-  // {
-  //   key: 'dashboard',
-  //   label: 'admin.dashboard',
-  //   icon: 'LayoutDashboard', // Lucide icon name
-  //   route: 'admin-dashboard',
-  // },
+  //REPORTS_AND_DASHBOARDS_MENU_ITEM,
   {
     key: 'user-management',
     label: 'admin.menu.userManagement',
