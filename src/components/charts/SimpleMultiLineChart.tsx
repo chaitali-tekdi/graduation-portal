@@ -160,7 +160,9 @@ const SimpleMultiLineChart: React.FC<SimpleMultiLineChartProps> = ({
         const dy = pts[i].y - pts[i - 1].y;
         len += Math.sqrt(dx * dx + dy * dy);
       }
-      return Math.max(len, 1);
+      // The drawn path is a curve, longer than these straight segments. Overestimate so the
+      // draw-in dash never cuts the line short.
+      return Math.max(len * 1.5, 1);
     });
   }, [series, xStep, chartHeight, chartWidth, leftMinValue, leftRange, rightMinValue, rightRange]);
 

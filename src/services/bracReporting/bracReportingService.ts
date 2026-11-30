@@ -1,5 +1,8 @@
 import axios, { AxiosInstance } from 'axios';
 import { getToken } from '../api';
+import { refreshToken } from '../authenticationService';
+import offlineStorage from '../offlineStorage';
+import { STORAGE_KEYS } from '@constants/STORAGE_KEYS';
 import { isAndroid } from '@utils/platform';
 import logger from '@utils/logger';
 import { BRAC_REPORTING_ENDPOINTS } from './bracReportingEndpoints';
@@ -9,6 +12,14 @@ import type {
   GraduationOverviewResponse,
   GraduationReadinessResponse,
 } from '../../screens/LcDashboard/utils/graduationTypes';
+import type {
+  FilterOptions,
+  GraduationReport,
+  ParticipantDetailReport,
+  ParticipantPage,
+  ReportFilters,
+  TopicReport,
+} from '../../screens/ParticipantsReport/types';
 
 // Type declaration for process.env (injected by webpack DefinePlugin on web, available in React Native)
 declare const process: {
@@ -20,6 +31,8 @@ const getReportingBaseUrl = (): string => {
   const base = (process.env.BRAC_REPORTING_API_BASE_URL || '').trim();
   return base.replace(/\/$/, '');
 };
+
+let pendingRefresh: Promise<unknown> | null = null;
 
 const createReportingClient = (): AxiosInstance => {
   const client = axios.create({
@@ -48,6 +61,28 @@ const createReportingClient = (): AxiosInstance => {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
+  });
+
+  // Expired access token: refresh once and replay the request. Concurrent failures share one refresh.
+  client.interceptors.response.use(undefined, async error => {
+    const request = error.config;
+    if (error.response?.status !== 401 || !request || request.isRetry) {
+      throw error;
+    }
+    const storedRefreshToken = await offlineStorage.read<string>(
+      STORAGE_KEYS.AUTH_REFRESH_TOKEN,
+    );
+    if (!storedRefreshToken) {
+      throw error;
+    }
+    pendingRefresh =
+      pendingRefresh ||
+      refreshToken(storedRefreshToken).finally(() => {
+        pendingRefresh = null;
+      });
+    await pendingRefresh;
+    request.isRetry = true;
+    return client(request);
   });
 
   return client;
@@ -105,3 +140,52 @@ export const logReportingConfig = (): void => {
     logger.warn('BRAC reporting API base URL is empty');
   }
 };
+
+const toReportParams = (filters: ReportFilters) => ({
+  provinceIds: filters.provinceId || undefined,
+  siteIds: filters.siteId || undefined,
+  coachIds: filters.coachId || undefined,
+  gender: filters.gender || undefined,
+  pathway: filters.pathway || undefined,
+  dateFrom: filters.dateFrom || undefined,
+  dateTo: filters.dateTo || undefined,
+});
+
+const getReport = async <T>(path: string, params: object): Promise<T> => {
+  const response = await reportingClient.get(path, { params });
+  return response.data.data;
+};
+
+export const fetchReportFilterOptions = (filters: ReportFilters) =>
+  getReport<FilterOptions>(BRAC_REPORTING_ENDPOINTS.REPORT_FILTERS, {
+    provinceIds: filters.provinceId || undefined,
+    siteIds: filters.siteId || undefined,
+  });
+
+export const fetchOutputReport = (filters: ReportFilters) =>
+  getReport<TopicReport>(BRAC_REPORTING_ENDPOINTS.REPORT_OUTPUT, toReportParams(filters));
+
+export const fetchOutcomeReport = (filters: ReportFilters) =>
+  getReport<TopicReport>(BRAC_REPORTING_ENDPOINTS.REPORT_OUTCOME, toReportParams(filters));
+
+export const fetchGraduationReport = (filters: ReportFilters) =>
+  getReport<GraduationReport>(
+    BRAC_REPORTING_ENDPOINTS.REPORT_GRADUATION,
+    toReportParams(filters),
+  );
+
+export const fetchReportParticipants = (
+  filters: ReportFilters,
+  options: { search?: string; page?: number; limit?: number; all?: boolean },
+) =>
+  getReport<ParticipantPage>(BRAC_REPORTING_ENDPOINTS.REPORT_PARTICIPANTS, {
+    ...toReportParams(filters),
+    ...options,
+    search: options.search || undefined,
+  });
+
+export const fetchReportParticipant = (participantId: string) =>
+  getReport<ParticipantDetailReport>(
+    `${BRAC_REPORTING_ENDPOINTS.REPORT_PARTICIPANTS}/${encodeURIComponent(participantId)}`,
+    {},
+  );
