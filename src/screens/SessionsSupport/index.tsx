@@ -221,7 +221,7 @@ const SessionsSupportScreen: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<string>(SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS);
   const [refreshRequests, setRefreshRequests] = useState<number>(0);
   // Set when opened from an IDP task: Assign enrolls this participant directly, without the participant picker
-  const [assignContext, setAssignContext] = useState<{ menteeId: string; taskId?: string } | null>(null);
+  const [assignContext, setAssignContext] = useState<{ menteeId: string; taskId?: string; menteeName?: string } | null>(null);
   // Opened from IDP via "Myself": only the current tab and Create A Session stay usable
   const isIdpAssignMode = !!assignContext;
   // Opened from an IDP additional-service task: locked to one tab, only the listed sub-tabs usable, header buttons off
@@ -984,7 +984,14 @@ const SessionsSupportScreen: React.FC = () => {
     <HStack {...styles.headerTitleHStack}>
       <LucideIcon name="LifeBuoy" size={24} color="#8B2842" />
       <Text {...styles.headerTitleText}>
-        {t('lc.pageTitle.sessions-support')}
+        {/* {t('lc.pageTitle.sessions-support')} */}
+        {/* Opened from a participant's IDP: name the participant; normal visits keep the plain title */}
+        {isIdpLocked && assignContext?.menteeName
+          ? t('lc.sessionsSupport.titleForParticipant', {
+              name: assignContext.menteeName,
+              defaultValue: 'Support & Interventions for {{name}}',
+            })
+          : t('lc.pageTitle.sessions-support')}
       </Text>
     </HStack>
   );

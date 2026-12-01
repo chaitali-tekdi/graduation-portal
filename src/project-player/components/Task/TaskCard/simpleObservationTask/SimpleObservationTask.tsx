@@ -204,7 +204,8 @@ const SimpleObservationTask: React.FC<SimpleObservationTaskProps> = ({
           activeSubTab: SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS,
           idpTabLock: { tab: SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES, subTabs: [SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS, SUPPORT_OFFERING_SUB_TABS.MY_REQUESTS] },
           // Browse cards get a direct Assign for this participant
-          assignContext: menteeId ? { menteeId, taskId: task._id } : undefined,
+          // assignContext: menteeId ? { menteeId, taskId: task._id } : undefined,
+          assignContext: menteeId ? { menteeId, taskId: task._id, menteeName: config?.profileInfo?.name } : undefined,
         });
       } else {
         // @ts-ignore
@@ -369,6 +370,7 @@ const SimpleObservationTask: React.FC<SimpleObservationTaskProps> = ({
         onClose={handleCloseScheduleModal}
         taskName={task?.name}
         menteeId={menteeId}
+        menteeName={config?.profileInfo?.name}
         taskId={task?._id}
         pillar={task.metaInformation?.session_category}
         sessionType={task?.externalId}

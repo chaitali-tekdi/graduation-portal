@@ -2596,6 +2596,7 @@
       "serviceProviders": "Service Providers"
     },
     "sessionsSupport": {
+      "titleForParticipant": "Support & Interventions for {{name}}",
       "subtitle": "Browse trainings and sessions, additional services, and assets available in your province and site",
       "createSession": "Create A Session",
       "requestSupport": "Request New Support",

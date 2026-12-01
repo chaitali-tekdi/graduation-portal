@@ -14,6 +14,8 @@ interface ScheduleInterventionModalProps {
   taskName?: string;
   // Participant the task belongs to and the task's pillar (session_category); used to pre-filter sessions
   menteeId?: string;
+  // Shown in the Sessions & Support title ("Support & Interventions for <name>")
+  menteeName?: string;
   taskId?: string;
   pillar?: string;
   // Task's training type (its externalId, e.g. SE_TASK_7), so only that type's sessions are listed
@@ -23,7 +25,7 @@ interface ScheduleInterventionModalProps {
 /**
  * "Who will be conducting <task>?" prompt. Picking either option opens the sessions-support page.
  */
-const ScheduleInterventionModal = memo<ScheduleInterventionModalProps>(({ isOpen, onClose, taskName, menteeId, taskId, pillar, sessionType }) => {
+const ScheduleInterventionModal = memo<ScheduleInterventionModalProps>(({ isOpen, onClose, taskName, menteeId, menteeName, taskId, pillar, sessionType }) => {
   const { t } = useLanguage();
   const navigation = useNavigation();
 
@@ -32,11 +34,12 @@ const ScheduleInterventionModal = memo<ScheduleInterventionModalProps>(({ isOpen
     const initialFilters = pillar ? { pillar, ...(sessionType ? { type: sessionType } : {}) } : undefined;
     // Myself: My Trainings & Sessions with Assign; Other Support Providers: Browse (existing Assign flow)
     const params = optionKey === 'myself'
-      ? { activeTab: 'sessions', activeSubTab: 'my_sessions', initialFilters, assignContext: menteeId ? { menteeId, taskId } : undefined }
+      // ? { activeTab: 'sessions', activeSubTab: 'my_sessions', initialFilters, assignContext: menteeId ? { menteeId, taskId } : undefined }
+      ? { activeTab: 'sessions', activeSubTab: 'my_sessions', initialFilters, assignContext: menteeId ? { menteeId, taskId, menteeName } : undefined }
       : { activeTab: 'sessions', activeSubTab: 'browse_sessions', initialFilters };
     // @ts-ignore
     navigation.navigate('sessions-support', params);
-  }, [navigation, onClose, pillar, sessionType, menteeId, taskId]);
+  }, [navigation, onClose, pillar, sessionType, menteeId, menteeName, taskId]);
 
   return (
     <Modal
