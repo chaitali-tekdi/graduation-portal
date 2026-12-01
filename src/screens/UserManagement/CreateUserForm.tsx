@@ -8,7 +8,7 @@ import { createUser, getSitesByProvince } from '../../services/usersService';
 import { updateMentorExtension } from '../../services/mentoringService';
 import { useUserManagementFilters } from '@constants/USER_MANAGEMENT';
 import type { AdminUserManagementData } from '@app-types/Users';
-import { ROLE_NAMES } from '@constants/ROLES';
+import { ROLE_NAMES, getRoleDisplayLabel } from '@constants/ROLES';
 import { CREATE_USER_FORM_SCHEMA, INPUT_STYLE } from '@constants/CREATE_USER_FORM_SCHEMA';
 
 interface CreateUserFormProps {
@@ -250,7 +250,8 @@ export const ProfileModalHeader: React.FC<ProfileModalHeaderProps> = ({
     >
       <Badge bg="$primary600" borderRadius="$md" px="$2" py="$0.5">
         <BadgeText color="$white" fontSize="$xs" textTransform="none">
-          {roleLabel}
+          {/* {roleLabel} */}
+          {getRoleDisplayLabel(roleLabel)}
         </BadgeText>
       </Badge>
 
@@ -347,7 +348,8 @@ export const mapFiltersToOptionsMap = (params: {
   return {
     roles: roles
       .filter((r: any) => !['admin', 'brac admin'].includes((r.label || r.title)?.toLowerCase() ?? ''))
-      .map((r: any) => ({ value: r.id.toString(), label: r.label || r.title || '' })),
+      // .map((r: any) => ({ value: r.id.toString(), label: r.label || r.title || '' })),
+      .map((r: any) => ({ value: r.id.toString(), label: getRoleDisplayLabel(r.label || r.title || '') })),
     genders: genders.map((g: any) => ({ value: g._id, label: g.metaInformation?.name || g.name })),
     provinces: provinces.map((p: any) => ({ value: p._id, label: p.metaInformation?.name || p.name })),
     sites: sites.map((s: any) => ({ value: s._id, label: s.metaInformation?.name || s.name })),
@@ -405,8 +407,10 @@ export const mapFormValuesToPayload = (
   const roleId = values.roleId;
   const selectedRole = roles.find((r: any) => r.id.toString() === roleId);
   const roleTitle = selectedRole?.title || roleId;
-  const roleLabel = (selectedRole?.label || '').toLowerCase();
-  const isSupervisorOrLC = ['supervisor', 'org_admin', 'lc', 'linkage champion', 'tenant_admin'].some(
+  // const roleLabel = (selectedRole?.label || '').toLowerCase();
+  // Matched on the label shown on screen (the LC role reads "Coach")
+  const roleLabel = getRoleDisplayLabel(selectedRole?.label).toLowerCase();
+  const isSupervisorOrLC = ['supervisor', 'org_admin', 'lc', 'coach', 'tenant_admin'].some(
     (k: string) => roleTitle.toLowerCase().includes(k) || roleLabel.includes(k)
   );
 

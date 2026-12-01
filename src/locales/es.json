@@ -113,7 +113,7 @@
     "allRoles": "Todos los Roles",
     "admin": "Administrador",
     "supervisor": "Supervisor",
-    "linkageChampion": "Campeón de Vinculación",
+    "linkageChampion": "Coach",
     "participant": "Participante",
     "allStatus": "Todos los Estados",
     "active": "Activo",
@@ -133,7 +133,7 @@
     "passwordManagement": "Gestión de Contraseñas",
     "passwordManagementDescription": "Los supervisores y administradores pueden restablecer contraseñas para:",
     "participantsAllLevels": "Participantes (todos los niveles)",
-    "linkageChampions": "Campeones de Vinculación (supervisores+)",
+    "linkageChampions": "Coaches (supervisores+)",
     "otherSupervisors": "Otros supervisores (solo administrador)"
   },
   "stats": {
@@ -141,7 +141,7 @@
     "allRoles": "Todos los roles",
     "participants": "Participantes",
     "activeLearners": "Aprendices activos",
-    "linkageChampions": "Campeones de Vinculación",
+    "linkageChampions": "Coaches",
     "activeCoaches": "Entrenadores activos",
     "supervisors": "Supervisores",
     "activeSupervisors": "Supervisores activos"

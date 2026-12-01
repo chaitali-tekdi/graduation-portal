@@ -133,7 +133,7 @@
     "allRoles": "جميع الأدوار",
     "admin": "مسؤول",
     "supervisor": "مشرف",
-    "linkageChampion": "ابطال الربط",
+    "linkageChampion": "Coach",
     "participant": "مشارك",
     "allStatus": "جميع الحالات",
     "active": "نشط",
@@ -153,7 +153,7 @@
     "passwordManagement": "إدارة كلمة المرور",
     "passwordManagementDescription": "يمكن للمشرفين والمسؤولين إعادة تعيين كلمات المرور لـ:",
     "participantsAllLevels": "المشاركون (جميع المستويات)",
-    "linkageChampions": "ابطال الربط (المشرفون+)",
+    "linkageChampions": "Coaches (المشرفون+)",
     "otherSupervisors": "مشرفون آخرون (المسؤول فقط)"
   },
   "stats": {
@@ -161,7 +161,7 @@
     "allRoles": "جميع الأدوار",
     "participants": "المشاركون",
     "activeLearners": "المتعلمون النشطون",
-    "linkageChampions": "ابطال الربط",
+    "linkageChampions": "Coaches",
     "activeCoaches": "المدربون النشطون",
     "supervisors": "المشرفون",
     "activeSupervisors": "المشرفون النشطون"

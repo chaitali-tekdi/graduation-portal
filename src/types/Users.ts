@@ -113,7 +113,7 @@ export interface AdminUserManagementData {
   id: string;
   name: string;
   email: string;
-  role: 'BRAC admin' | 'Supervisor' | 'Linkage Champion' | 'Participant';
+  role: 'BRAC admin' | 'Supervisor' | 'Coach' | 'Participant';
   status: 'Active' | 'Deactivated';
   province: string;
   lastLogin: string;

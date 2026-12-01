@@ -23,10 +23,18 @@ export const ROLE_DISPLAY_LABELS: Record<string, string> = {
   admin: 'Admin',
   tenant_admin: 'Supervisor',
   report_manager: 'Report Manager',
-  org_admin: 'Linkage Champion',
+  // Old LC role name renamed to Coach on screen
+  org_admin: 'Coach',
   mentor: 'Support Provider',
   user: 'Participant',
 };
+
+// API still sends the old role label; only the text shown on screen is renamed
+const ROLE_LABEL_RENAMES: Record<string, string> = {
+  'linkage champion': 'Coach',
+};
+export const getRoleDisplayLabel = (label?: string | null): string =>
+  (label && ROLE_LABEL_RENAMES[label.trim().toLowerCase()]) || label || '';
 
 // Entity Type
 export const ENTITY_TYPE = {

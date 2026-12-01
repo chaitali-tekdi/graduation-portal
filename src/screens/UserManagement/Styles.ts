@@ -61,7 +61,8 @@ export const styles = {
     'BRAC admin': '$error600' as const,
     Supervisor: '$primary500' as const,
     mentor: '$warning500' as const,
-    'Linkage Champion': '$textMutedForeground' as const,
+    // Old LC role key replaced by Coach (badge looks up the renamed label)
+    Coach: '$textMutedForeground' as const,
     Participant: '$white' as const,
   },
 

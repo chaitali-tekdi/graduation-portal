@@ -74,7 +74,7 @@ export const DistrictsFilter: FilterConfig = {
   ],
 };
 
-// Linkage Champions filter
+// Coaches filter
 export const ChampionsFilter: FilterConfig = {
   nameKey: 'admin.dashboardFilters.champions',
   attr: 'champions',

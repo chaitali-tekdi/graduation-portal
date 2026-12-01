@@ -51,6 +51,7 @@ import Select from '@components/ui/Inputs/Select';
 import DatePicker from '@components/ui/Inputs/DatePicker';
 import { openFilePicker } from '../../project-player/components/Task/FileEvidence/file-picker';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
+import { getRoleDisplayLabel } from '@constants/ROLES';
 import openExternalLink from '@utils/openExternalLink';
 import styles from './Styles';
 import {
@@ -276,12 +277,14 @@ function isVisible(
   if (visibleWhen.flag === 'isSupervisorOrLC') {
     const roleId = values.roleId || '';
     const selectedRole = optionsMap?.roles?.find((r: any) => r.value === roleId);
-    const roleLabel = (selectedRole?.label || '').toLowerCase();
+    // const roleLabel = (selectedRole?.label || '').toLowerCase();
+    // Matched on the label shown on screen (the LC role reads "Coach")
+    const roleLabel = getRoleDisplayLabel(selectedRole?.label).toLowerCase();
     return [
       'supervisor',
       'org_admin',
       'lc',
-      'linkage champion',
+      'coach',
       'tenant_admin',
     ].some((k: string) => roleLabel.includes(k));
   }

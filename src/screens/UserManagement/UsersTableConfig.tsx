@@ -12,7 +12,7 @@ import { styles } from './Styles';
 import { useAuth } from '@contexts/AuthContext';
 import { StatusBadge as StatusBadge1 } from '../ParticipantsList/StatusBadge';
 import { USER_STATUS } from '@constants/app.constant';
-import { ADMIN_ROLES, PARTICIPANT_ROLES } from '@constants/ROLES';
+import { ADMIN_ROLES, PARTICIPANT_ROLES, getRoleDisplayLabel } from '@constants/ROLES';
 
 /**
  * Helper function to extract role label from user object
@@ -46,7 +46,9 @@ const getSite = (user: any): string => {
 /**
  * Role Badge Component
  */
-export const RoleBadge: React.FC<{ role: string }> = ({ role }) => {
+// export const RoleBadge: React.FC<{ role: string }> = ({ role }) => {
+export const RoleBadge: React.FC<{ role: string }> = ({ role: apiRole }) => {
+  const role = getRoleDisplayLabel(apiRole);
   const isParticipant = role === 'Participant';
 
   return (
