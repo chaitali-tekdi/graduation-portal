@@ -2617,6 +2617,10 @@
         "editSession": "Edit Session",
         "participants": "participants"
       },
+      "assignConfirm": {
+        "title": "Confirm Assignment",
+        "message": "Are you sure you want to assign this participant to \"{{title}}\"?"
+      },
       "mySessionsDescription": "Sessions created and conducted by you.",
       "assignParticipantsModal": {
         "eligibleParticipants": "eligible participants",

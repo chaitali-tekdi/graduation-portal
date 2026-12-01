@@ -10,6 +10,7 @@ import {
   Button,
   ButtonText,
   ButtonSpinner,
+  Modal,
 } from '@ui';
 import { useNavigation } from '@react-navigation/native';
 import { useLanguage } from '@contexts/LanguageContext';
@@ -28,6 +29,12 @@ interface AdditionalServiceCardItemProps {
   item: any;
   provinces?: any[];
   sites?: any[];
+  // IDP flow: Assign enrolls the task's participant directly
+  assignMode?: boolean;
+  onDirectAssign?: (item: any) => boolean | void | Promise<boolean | void>;
+  isAssigned?: boolean;
+  // Runs before opening Session Details (IDP flow keeps its mode for the return)
+  onViewDetails?: () => void;
 }
 
 const getStatusColors = (status: string) => {
@@ -87,7 +94,7 @@ const getAudienceLabel = (item: any, t: (key: string) => string): string => {
   return recommendedFor[0]?.label || recommendedFor[0] || '';
 };
 
-const Card: React.FC<AdditionalServiceCardItemProps> = ({ item, provinces, sites }) => {
+const Card: React.FC<AdditionalServiceCardItemProps> = ({ item, provinces, sites, assignMode = false, onDirectAssign, isAssigned = false, onViewDetails }) => {
   const { t } = useLanguage();
   const navigation = useNavigation();
 
@@ -117,7 +124,27 @@ const Card: React.FC<AdditionalServiceCardItemProps> = ({ item, provinces, sites
   const assignedCount = Math.max(0, maxParticipants - seatsRemaining);
 
   const handleViewDetails = () => {
+    onViewDetails?.();
     (navigation as any).navigate('session-details', { sessionId: item.id });
+  };
+
+  // Same rules as the My Sessions direct Assign: only joinable services with a free seat
+  const [isAssigning, setIsAssigning] = React.useState(false);
+  const [showAssignConfirm, setShowAssignConfirm] = React.useState(false);
+  const canDirectAssign =
+    assignMode &&
+    displayStatus !== SESSION_STATUS_LABEL.COMPLETED &&
+    displayStatus !== SESSION_STATUS_LABEL.DRAFT &&
+    (seatsRemaining > 0 || isAssigned);
+  const handleDirectAssign = async () => {
+    if (isAssigned || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      await onDirectAssign?.(item);
+    } finally {
+      setIsAssigning(false);
+      setShowAssignConfirm(false);
+    }
   };
 
   return (
@@ -199,9 +226,44 @@ const Card: React.FC<AdditionalServiceCardItemProps> = ({ item, provinces, sites
                 {t('supportProvider.supportOfferings.cards.viewDetails')}
               </ButtonText>
             </Button>
+            {canDirectAssign && (
+              <Button
+                variant="solid"
+                {...lcStyles.requestorFooterViewDetailsButton}
+                isDisabled={isAssigning || isAssigned}
+                opacity={isAssigned ? 0.6 : 1}
+                // onPress={handleDirectAssign}  // now asks for confirmation first
+                onPress={() => setShowAssignConfirm(true)}
+              >
+                <ButtonText {...(lcStyles.requestorFooterViewDetailsText as any)}>
+                  {isAssigned
+                    ? t('lc.sessionsSupport.mySessionCard.assigned', 'Assigned')
+                    : t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+                </ButtonText>
+              </Button>
+            )}
           </HStack>
         </HStack>
       </VStack>
+
+      <Modal
+        isOpen={showAssignConfirm}
+        onClose={() => setShowAssignConfirm(false)}
+        headerTitle={t('lc.sessionsSupport.assignConfirm.title', 'Confirm Assignment')}
+        headerAlignment="baseline"
+        size="md"
+        cancelButtonText={t('common.cancel', 'Cancel')}
+        confirmButtonText={t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+        onConfirm={handleDirectAssign}
+        confirmLoading={isAssigning}
+      >
+        <Text>
+          {t('lc.sessionsSupport.assignConfirm.message', {
+            defaultValue: 'Are you sure you want to assign this participant to "{{title}}"?',
+            title: item.title || '',
+          })}
+        </Text>
+      </Modal>
     </Box>
   );
 };
@@ -215,6 +277,11 @@ export interface AdditionalServiceCardProps {
   isLoadingMore?: boolean;
   provinces?: any[];
   sites?: any[];
+  assignMode?: boolean;
+  onDirectAssign?: (item: any) => boolean | void | Promise<boolean | void>;
+  // Services the IDP participant was assigned to on this page
+  assignedIds?: string[];
+  onViewDetails?: () => void;
 }
 
 export default function AdditionalServiceCard({
@@ -224,13 +291,26 @@ export default function AdditionalServiceCard({
   isLoadingMore = false,
   provinces,
   sites,
+  assignMode,
+  onDirectAssign,
+  assignedIds = [],
+  onViewDetails,
 }: AdditionalServiceCardProps): React.ReactElement {
   const { t } = useLanguage();
 
   return (
     <VStack {...soStyles.listContainer}>
       {items.map((item) => (
-        <Card key={item.id} item={item} provinces={provinces} sites={sites} />
+        <Card
+          key={item.id}
+          item={item}
+          provinces={provinces}
+          sites={sites}
+          assignMode={assignMode}
+          onDirectAssign={onDirectAssign}
+          isAssigned={assignedIds.includes(String(item.id || item._id))}
+          onViewDetails={onViewDetails}
+        />
       ))}
       {isShowLoadMore && (
         <Box alignItems="center" mt="$4" width="100%">
