@@ -129,17 +129,22 @@ export const sidebarStyles = {
   logoContainer: {
     alignItems: 'center' as const,
     space: 'md' as const,
+    flexShrink: 1,
   },
   logoImage: {
     width: 48,
     height: 48,
+    // Logo keeps its size; only the brand text wraps
+    flexShrink: 0,
   },
+  // Lets the longer brand name ("Generating Better Livelihoods") wrap instead of overflowing the sidebar
   brandContainer: {
-  
+    flexShrink: 1,
   },
   brandRow: {
     alignItems: 'center' as const,
     space: 'xs' as const,
+    flexShrink: 1,
   },
   brandTextPrimary: {
     fontSize: '$lg' as const,
@@ -151,6 +156,7 @@ export const sidebarStyles = {
     fontWeight: '$bold' as const,
     color: '$textLight900' as const,
     lineHeight: '$md' as const,
+    flexShrink: 1,
   },
   versionText: {
     fontSize: '$xs' as const,
