@@ -57,12 +57,12 @@ export const getSupervisorsByProvince = async (
 };
 
 /**
- * Get linkage champions (org_admin) list for a program
- * Fetches linkage champions that can be assigned to supervisors
+ * Get coaches (org_admin) list for a program
+ * Fetches coaches that can be assigned to supervisors
  * 
  * @param programId - Program ID (e.g., "6952469bd9f179bdf8abe717")
  * @param params - Optional parameters (excludeMapped, limit, province, site, search)
- * @returns A promise resolving to the linkage champions response from the API
+ * @returns A promise resolving to the coaches response from the API
  */
 export const getLinkageChampions = async (
   programId: string,
@@ -99,7 +99,7 @@ export const getLinkageChampions = async (
       requestBody.meta = meta;
     }
     
-    // POST request to fetch linkage champions
+    // POST request to fetch coaches
     const response = await api.post<UserSearchResponse>(endpoint, requestBody);
     return response.data;
   } catch (error: any) {
@@ -196,7 +196,7 @@ export const getParticipants = async (
 
 /**
  * Get mapped LCs for a supervisor
- * Fetches the list of Linkage Champions assigned to a specific supervisor
+ * Fetches the list of Coaches assigned to a specific supervisor
  * 
  * @param params - Query parameters
  * @returns A promise resolving to the mapped LCs response from the API
@@ -306,7 +306,7 @@ export const assignLCsToSupervisor = async (params: {
 
 /**
  * Assign Participants to LC
- * Creates or updates program user assignments for participants to Linkage Champions
+ * Creates or updates program user assignments for participants to Coaches
  * 
  * @param params - Assignment parameters
  * @returns A promise resolving to the API response
@@ -382,7 +382,7 @@ export const assignParticipantsToLC = async (params: {
 
 /**
  * Get mapped participants for an LC
- * Fetches the list of participants assigned to a specific Linkage Champion
+ * Fetches the list of participants assigned to a specific Coach
  * 
  * @param params - Query parameters
  * @returns A promise resolving to the mapped participants response from the API

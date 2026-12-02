@@ -85,7 +85,7 @@
       "allRoles": "सभी भूमिकाएं",
       "admin": "एडमिन",
       "supervisor": "सुपरवाइज़र",
-      "linkageChampion": "लिंकेज चैंपियन",
+      "linkageChampion": "कोच",
       "participant": "प्रतिभागी",
       "allStatus": "सभी स्थिति",
       "active": "सक्रिय",
@@ -96,7 +96,7 @@
       "allRoles": "सभी भूमिकाएं",
       "participants": "प्रतिभागी",
       "activeLearners": "सक्रिय शिक्षार्थी",
-      "linkageChampions": "लिंकेज चैंपियन",
+      "linkageChampions": "कोच",
       "activeCoaches": "सक्रिय कोच",
       "supervisors": "सुपरवाइज़र",
       "activeSupervisors": "सक्रिय सुपरवाइज़र"
@@ -115,13 +115,13 @@
       "passwordManagement": "पासवर्ड प्रबंधन",
       "passwordManagementDescription": "सुपरवाइज़र और एडमिन निम्नलिखित के लिए पासवर्ड रीसेट कर सकते हैं:",
       "participantsAllLevels": "प्रतिभागी (सभी स्तर)",
-      "linkageChampions": "लिंकेज चैंपियन (सुपरवाइज़र+)",
+      "linkageChampions": "कोच (सुपरवाइज़र+)",
       "otherSupervisors": "अन्य सुपरवाइज़र (केवल एडमिन)"
     }
   },
   "brand": {
     "primaryName": "brac",
-    "secondaryName": "GBL Admin",
+    "secondaryName": "Generating Better Livelihoods",
     "version": "Console v1.0"
   },
   "system": {

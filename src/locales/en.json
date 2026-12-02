@@ -1976,7 +1976,8 @@
           "Role values must match exactly: Admin, Supervisor, Coach, or Participant",
           "Province and District values must match the system's configured administrative divisions",
           "File size limit: 5MB (approximately 5,000 rows)",
-          "Duplicates will be skipped with a warning"
+          "Duplicates will be skipped with a warning",
+          "Fill in the downloaded template (XLSX) on its first sheet, then export that sheet as CSV (File › Download › Comma-separated values) and upload the CSV"
         ]
       },
       "downloadSuccess": "{{title}} template downloaded.",
@@ -2068,7 +2069,7 @@
   },
   "brand": {
     "primaryName": "brac",
-    "secondaryName": "GBL Admin",
+    "secondaryName": "Generating Better Livelihoods",
     "version": "Console v1.0"
   },
   "system": {
@@ -2227,26 +2228,31 @@
     "tabs": {
       "interventionPlan": "Intervention Plan",
       "assessmentSurveys": "Assessment Surveys",
-      "attendedSessions": "Attended Sessions"
+      "attendedSessions": "Intervention Linkages"
     },
     "attendedSessions": {
       "title": "Sessions",
-      "sectionTitle": "Attended Sessions",
-      "missedSectionTitle": "Missed Sessions",
+      "sectionTitle": "Attended Linkages",
+      "missedSectionTitle": "Missed Linkages",
       "scheduled": "Scheduled",
-      "scheduledSectionTitle": "Scheduled Sessions",
-      "noScheduledTitle": "No scheduled sessions",
-      "noScheduled": "Upcoming sessions scheduled for {{name}} will appear here",
+      "scheduledSectionTitle": "Scheduled Linkages",
+      "typeTags": {
+        "training": "Session",
+        "additional_service": "Additional Service",
+        "asset": "Asset"
+      },
+      "noScheduledTitle": "No scheduled linkages",
+      "noScheduled": "Upcoming sessions, additional services and assets scheduled for {{name}} will appear here",
       "attended": "Attended",
       "missed": "Missed",
       "serviceProvider": "Service Provider",
       "noSessionsTitle": "No Sessions Found",
       "noMissedSessionsTitle": "No Missed Sessions",
       "noSessionsDescription": "Sessions this participant has attended will appear here.",
-      "noAttendedTitle": "No attended sessions",
-      "noMissedTitle": "No missed sessions",
-      "noAttended": "Scheduled sessions that {{name}} attended will appear here",
-      "noMissed": "Scheduled sessions that {{name}} missed will appear here"
+      "noAttendedTitle": "No attended linkages",
+      "noMissedTitle": "No missed linkages",
+      "noAttended": "Sessions, additional services and assets that {{name}} attended will appear here",
+      "noMissed": "Sessions, additional services and assets that {{name}} missed will appear here"
     },
     "interventionPlan": {
       "noPlanAssigned": "No Intervention Plan Assigned",
@@ -2644,6 +2650,7 @@
       "serviceProviders": "Service Providers"
     },
     "sessionsSupport": {
+      "titleForParticipant": "Support & Interventions for {{name}}",
       "subtitle": "Browse trainings and sessions, additional services, and assets available in your province and site",
       "createSession": "Create A Session",
       "requestSupport": "Request New Support",
@@ -2660,8 +2667,14 @@
       },
       "mySessionCard": {
         "assignParticipants": "Assign Participants",
+        "assign": "Assign",
+        "assigned": "Assigned",
         "editSession": "Edit Session",
         "participants": "participants"
+      },
+      "assignConfirm": {
+        "title": "Confirm Assignment",
+        "message": "Are you sure you want to assign this participant to \"{{title}}\"?"
       },
       "mySessionsDescription": "Sessions created and conducted by you.",
       "assignParticipantsModal": {
@@ -3123,7 +3136,7 @@
         "confirmSchedule": "Confirm & Schedule",
         "requestInfo": "Request Info",
         "decline": "Decline",
-        "acceptSchedule": "Accept & Schedule",
+        "acceptSchedule": "View Request",
         "acceptRequest": "Accept Request",
         "viewFullDetails": "View Full Details"
       },

@@ -15,6 +15,8 @@ interface RequestorFilterProps {
   statusOptions?: any[];
   formatOptions: any[];
   hideProvince?: boolean;
+  // Additional services are always offline, so the Format filter is hidden there
+  hideFormat?: boolean;
   initialValue?: Record<string, any>;
   shouldDisableSite?: boolean;
   shouldDisableType?: boolean;
@@ -30,6 +32,7 @@ export const RequestorFilter: React.FC<RequestorFilterProps> = ({
   statusOptions,
   formatOptions,
   hideProvince,
+  hideFormat,
   initialValue,
   shouldDisableSite,
   shouldDisableType,
@@ -40,7 +43,10 @@ export const RequestorFilter: React.FC<RequestorFilterProps> = ({
 
   // Map dynamic data into static filter configuration
   const configData = useMemo(() => {
-    return REQUESTOR_FILTERS.filter((item) => !(hideProvince && item.attr === 'province')).map((item) => {
+    // return REQUESTOR_FILTERS.filter((item) => !(hideProvince && item.attr === 'province')).map((item) => {
+    return REQUESTOR_FILTERS.filter(
+      (item) => !(hideProvince && item.attr === 'province') && !(hideFormat && item.attr === 'format'),
+    ).map((item) => {
       if (item.attr === 'province') {
         return { ...item, data: provinceOptions };
       }
@@ -61,7 +67,7 @@ export const RequestorFilter: React.FC<RequestorFilterProps> = ({
       }
       return item;
     });
-  }, [provinceOptions, siteOptions, pillarOptions, typeOptions, statusOptions, formatOptions, hideProvince, shouldDisableSite, shouldDisableType,]);
+  }, [provinceOptions, siteOptions, pillarOptions, typeOptions, statusOptions, formatOptions, hideProvince, hideFormat, shouldDisableSite, shouldDisableType,]);
 
   const handleSearch = (text: string) => {
     setSearchQuery(text);

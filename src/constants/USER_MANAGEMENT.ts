@@ -5,6 +5,7 @@
  */
 
 import { useState, useEffect, useMemo } from 'react';
+import { getRoleDisplayLabel } from '@constants/ROLES';
 import {
   getRolesList,
   getProvincesList,
@@ -174,13 +175,13 @@ export const useUserManagementFilters = (filters: Record<string, any>, lockProvi
     // combined "All Roles" option for them - they must pick one specific role.
     const roleFilterOptions = isTenantAdmin
       ? roles.map((role: Role) => ({
-          label: role.label,
+          label: getRoleDisplayLabel(role.label),
           value: role.title,
         }))
       : [
           { labelKey: 'admin.filters.allRoles', value: 'all-roles' },
           ...roles.map((role: Role) => ({
-            label: role.label, // Display label in dropdown
+            label: getRoleDisplayLabel(role.label), // Display label in dropdown
             value: role.title, // Use title as value for filtering (unique identifier)
           })),
         ];
@@ -209,7 +210,7 @@ export const useUserManagementFilters = (filters: Record<string, any>, lockProvi
       })),
     ];
 
-    // Linkage Champions (org_admin) are managed irrespective of
+    // Coaches (org_admin) are managed irrespective of
     // province/site (the LC fetch path already ignores both), so hide
     // those filters entirely when that role is selected to avoid a
     // confusing no-op control. They remain shown as-is for Participants

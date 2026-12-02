@@ -31,7 +31,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useTaskPermissions } from '../hooks/useTaskPermissions';
 import { useTaskStatus } from '../hooks/useTaskStatus';
 import { useTaskSessionStatus, useIsCoachSession } from '../hooks/useTaskSessionStatus';
-import { SUPPORT_OFFERING_TYPE_VALUES } from '@constants/SUPPORT_PROVIDER_CARDS';
+import { SUPPORT_OFFERING_TYPE_VALUES, SUPPORT_OFFERING_TABS, SUPPORT_OFFERING_SUB_TABS } from '@constants/SUPPORT_PROVIDER_CARDS';
 import {
   getActionIconName,
   getUploadConfig,
@@ -196,6 +196,17 @@ const SimpleObservationTask: React.FC<SimpleObservationTaskProps> = ({
       if (!isEdit || isCompleted) return;
       if (supportOfferingType === SUPPORT_OFFERING_TYPE_VALUES.TRAINING_SESSION) {
         setShowScheduleModal(true);
+      } else if (supportOfferingType === SUPPORT_OFFERING_TYPE_VALUES.ADDITIONAL_SERVICE) {
+        // Additional service task: open Additional Services with only Browse and My Requests usable
+        // @ts-ignore
+        navigation.navigate('sessions-support', {
+          activeTab: SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES,
+          activeSubTab: SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS,
+          idpTabLock: { tab: SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES, subTabs: [SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS, SUPPORT_OFFERING_SUB_TABS.MY_REQUESTS] },
+          // Browse cards get a direct Assign for this participant
+          // assignContext: menteeId ? { menteeId, taskId: task._id } : undefined,
+          assignContext: menteeId ? { menteeId, taskId: task._id, menteeName: config?.profileInfo?.name } : undefined,
+        });
       } else {
         // @ts-ignore
         navigation.navigate('sessions-support');
@@ -234,7 +245,7 @@ const SimpleObservationTask: React.FC<SimpleObservationTaskProps> = ({
     } finally {
       setIsStatusUpdating(false);
     }
-  }, [isEdit, isReadOnly, isObservationTask, isSessionTask, isCompleted, supportOfferingType, task._id, task.solutionDetails, participantId, projectDataRef, navigation, showAlert, t, setIsStatusUpdating,handleCheckFirstTaskComplete]);
+  }, [isEdit, isReadOnly, isObservationTask, isSessionTask, isCompleted, supportOfferingType, menteeId, task._id, task.solutionDetails, participantId, projectDataRef, navigation, showAlert, t, setIsStatusUpdating,handleCheckFirstTaskComplete]);
 
   const handleCheckboxChange = useCallback(async (checked: boolean, checkFirstTaskComplete?: any) => {
     if (!isEdit) return;
@@ -358,6 +369,11 @@ const SimpleObservationTask: React.FC<SimpleObservationTaskProps> = ({
         isOpen={showScheduleModal}
         onClose={handleCloseScheduleModal}
         taskName={task?.name}
+        menteeId={menteeId}
+        menteeName={config?.profileInfo?.name}
+        taskId={task?._id}
+        pillar={task.metaInformation?.session_category}
+        sessionType={task?.externalId}
       />
       <EvidencePreviewModal
         isOpen={showPreviewModal} onClose={handleClosePreviewModal}

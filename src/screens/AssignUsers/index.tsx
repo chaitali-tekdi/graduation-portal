@@ -45,7 +45,7 @@ const AssignUsersScreen = () => {
  const [supervisorFilterValues, setSupervisorFilterValues] = useState<
    Record<string, any>
  >({});
- // State for linkage champions fetched from API
+ // State for coaches fetched from API
  const [linkageChampions, setLinkageChampions] = useState<any[]>([]);
  const [isLoadingLCs, setIsLoadingLCs] = useState(false);
  const shouldLoadSupervisorFilters = !isSupervisor;
@@ -449,7 +449,7 @@ const getAvailableParticipants = () => {
 };
 
 
- // Fetch linkage champions when province, site, or search filters change
+ // Fetch coaches when province, site, or search filters change
  useEffect(() => {
    const fetchLinkageChampions = async () => {
      if (
@@ -502,7 +502,7 @@ const getAvailableParticipants = () => {
        
        setLinkageChampions(lcs);
      } catch (error) {
-       console.error('Error fetching linkage champions:', error);
+       console.error('Error fetching coaches:', error);
        setLinkageChampions([]);
      } finally {
        setIsLoadingLCs(false);
@@ -834,7 +834,7 @@ const mappedParticipantsColumns: ColumnDef<any>[] = useMemo(() => [
   },
 ], []);
 
-// Columns for mapped linkage champions table (LCs mapped to a supervisor)
+// Columns for mapped coaches table (LCs mapped to a supervisor)
 const mappedLCsColumns: ColumnDef<any>[] = useMemo(() => [
   {
     key: 'linkageChampion',

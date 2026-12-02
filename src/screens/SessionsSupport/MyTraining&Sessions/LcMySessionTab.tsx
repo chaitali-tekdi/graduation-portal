@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, HStack, VStack, Text, Button, ButtonText, Badge, BadgeText, Spinner, LucideIcon, useAlert } from '@ui';
+import { Box, HStack, VStack, Text, Button, ButtonText, Badge, BadgeText, Spinner, LucideIcon, useAlert, Modal } from '@ui';
 import moment from 'moment';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useSessionStatus, deriveStatusLabel } from '@hooks/useSessionStatus';
@@ -29,6 +29,11 @@ interface LcMySessionTabProps {
   onLoadMoreItems?: () => void;
   isLoadingMore?: boolean;
   hideSchedule?: boolean;
+  // IDP flow: show a single Assign button that enrolls the task's participant directly
+  assignMode?: boolean;
+  onDirectAssign?: (item: any) => boolean | void | Promise<boolean | void>;
+  // Parent already assigned the IDP participant here (e.g. auto-assign after creating the session)
+  isAssigned?: boolean;
 }
 
 /**
@@ -73,6 +78,9 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
   onLoadMoreItems,
   isLoadingMore = false,
   hideSchedule = false,
+  assignMode = false,
+  onDirectAssign,
+  isAssigned: isAssignedByParent = false,
 }) => {
   const { t } = useLanguage();
   const { showAlert } = useAlert();
@@ -179,6 +187,28 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
   };
 
   const isDraft = statusLabel === SESSION_STATUS_LABEL.DRAFT;
+  const [isAssigning, setIsAssigning] = useState(false);
+  const [showAssignConfirm, setShowAssignConfirm] = useState(false);
+  // After a successful assign the button stays on this page as a disabled "Assigned"
+  const [isAssignedHere, setIsAssigned] = useState(false);
+  const isAssigned = isAssignedHere || isAssignedByParent;
+  const canDirectAssign =
+    assignMode &&
+    !hasEnded &&
+    !isDraft &&
+    statusLabel !== SESSION_STATUS_LABEL.CANCELLED &&
+    (seatsRemaining > 0 || isAssigned);
+  const handleDirectAssign = async () => {
+    if (isAssigned || isAssigning) return;
+    setIsAssigning(true);
+    try {
+      const assigned = await onDirectAssign?.(item);
+      if (assigned) setIsAssigned(true);
+    } finally {
+      setIsAssigning(false);
+      setShowAssignConfirm(false);
+    }
+  };
   // Draft can always be edited; published only while upcoming with no participants assigned yet
   // const canEditSession = statusLabel === 'Upcoming' && assignedCount <= 0;
   const canEditSession = isDraft || (statusLabel === SESSION_STATUS_LABEL.UPCOMING && assignedCount <= 0);
@@ -261,7 +291,24 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
           {/* FOOTER: Action Buttons */}
           <HStack {...styles.mySessionCardFooter}>
             {/* Only shown when an assign handler is passed (History renders these cards read-only); hidden for drafts */}
-            {onAssignParticipants && !hasEnded && !isDraft && (
+            {canDirectAssign && (
+              <Button
+                {...styles.mySessionCardManageBtn}
+                variant="solid"
+                isDisabled={isAssigning || isAssigned}
+                opacity={isAssigned ? 0.6 : 1}
+                // onPress={handleDirectAssign}  // now asks for confirmation first
+                onPress={() => setShowAssignConfirm(true)}
+              >
+                <ButtonText {...styles.mySessionCardManageBtnText}>
+                  {isAssigned
+                    ? t('lc.sessionsSupport.mySessionCard.assigned', 'Assigned')
+                    : t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+                </ButtonText>
+              </Button>
+            )}
+
+            {!assignMode && onAssignParticipants && !hasEnded && !isDraft && (
               <Button variant="outlineghost" {...styles.mySessionCardAssignBtn} onPress={() => onAssignParticipants(item)}>
                 <ButtonText {...styles.mySessionCardAssignBtnText}>
                   {t('lc.sessionsSupport.mySessionCard.assignParticipants')}
@@ -269,7 +316,7 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
               </Button>
             )}
 
-            {canConfirmAttendance && (
+            {!assignMode && canConfirmAttendance && (
               <Button {...styles.mySessionCardManageBtn} variant="solid" onPress={handleOpenCompleteModal} isDisabled={!hasEnrolledParticipants}>
                 <ButtonText {...styles.mySessionCardManageBtnText}>
                   {t('supportProvider.supportOfferings.cards.confirmAttendance', 'Confirm Attendance')}
@@ -277,7 +324,7 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
               </Button>
             )}
 
-            {canEditSession && (
+            {!assignMode && canEditSession && (
               <Button {...styles.mySessionCardManageBtn} variant="solid" onPress={() => {
                 const sessionId = item.id || item._id;
                 if (sessionId) {
@@ -303,6 +350,25 @@ const LcMySessionTab: React.FC<LcMySessionTabProps> = ({
         onConfirmComplete={handleConfirmComplete}
         disableSkip={String(item.status || '').toUpperCase() === SESSION_STATUS.COMPLETED}
       />
+
+      <Modal
+        isOpen={showAssignConfirm}
+        onClose={() => setShowAssignConfirm(false)}
+        headerTitle={t('lc.sessionsSupport.assignConfirm.title', 'Confirm Assignment')}
+        headerAlignment="baseline"
+        size="md"
+        cancelButtonText={t('common.cancel', 'Cancel')}
+        confirmButtonText={t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+        onConfirm={handleDirectAssign}
+        confirmLoading={isAssigning}
+      >
+        <Text>
+          {t('lc.sessionsSupport.assignConfirm.message', {
+            defaultValue: 'Are you sure you want to assign this participant to "{{title}}"?',
+            title: item.title || '',
+          })}
+        </Text>
+      </Modal>
 
       {isShowLoadMore && (
         <Box alignItems="center" mt="$4" width="100%">

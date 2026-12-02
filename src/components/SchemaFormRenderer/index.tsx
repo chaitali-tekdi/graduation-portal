@@ -51,6 +51,7 @@ import Select from '@components/ui/Inputs/Select';
 import DatePicker from '@components/ui/Inputs/DatePicker';
 import { openFilePicker } from '../../project-player/components/Task/FileEvidence/file-picker';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
+import { ORG_DETAIL_ROLES } from '@constants/ROLES';
 import openExternalLink from '@utils/openExternalLink';
 import styles from './Styles';
 import {
@@ -145,7 +146,7 @@ FastTextareaInput.displayName = 'SFR_FastTextareaInput';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type OptionsMap = Record<string, { value: string; label: string }[]>;
+export type OptionsMap = Record<string, { value: string; label: string; title?: string }[]>;
 
 // Scrolls a field container into view and focuses its first input (web); also used by screens for non-schema sections
 export const scrollToAndFocusNode = (node: any) => {
@@ -276,14 +277,7 @@ function isVisible(
   if (visibleWhen.flag === 'isSupervisorOrLC') {
     const roleId = values.roleId || '';
     const selectedRole = optionsMap?.roles?.find((r: any) => r.value === roleId);
-    const roleLabel = (selectedRole?.label || '').toLowerCase();
-    return [
-      'supervisor',
-      'org_admin',
-      'lc',
-      'linkage champion',
-      'tenant_admin',
-    ].some((k: string) => roleLabel.includes(k));
+    return ORG_DETAIL_ROLES.includes((selectedRole?.title || '').toLowerCase());
   }
   return true;
 }

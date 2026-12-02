@@ -706,7 +706,7 @@ const UserAvatarCard = ({
                 </Text>
               </HStack>
               
-              {/* Linkage Champions List */}
+              {/* Coaches List */}
               <VStack space="xs">
                 <Text {...TYPOGRAPHY.bodySmall} color="$textMutedForeground" fontWeight="$normal">
                   {t('admin.assignUsers.linkageChampions')}:
@@ -790,7 +790,7 @@ const UserAvatarCard = ({
                            'LC')}
               </Text>
               
-              {/* Linkage Champion Information */}
+              {/* Coach Information */}
               <HStack space="xs">
                 <Text {...TYPOGRAPHY.bodySmall} color="$textMutedForeground" fontWeight="$normal">
                   {t('admin.assignUsers.linkageChampion')}:
