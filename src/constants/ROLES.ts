@@ -33,7 +33,7 @@ export const ROLE_DISPLAY_LABELS: Record<string, string> = {
   user: 'Participant',
 };
 
-// API still sends the old role label; only the text shown on screen is renamed
+// User-service APIs (user-role/list, user list/profile) still send "Linkage Champion"; renamed to "Coach" on screen only
 const ROLE_LABEL_RENAMES: Record<string, string> = {
   'linkage champion': 'Coach',
 };

@@ -46,7 +46,6 @@ const getSite = (user: any): string => {
 /**
  * Role Badge Component
  */
-// export const RoleBadge: React.FC<{ role: string }> = ({ role }) => {
 export const RoleBadge: React.FC<{ role: string }> = ({ role: apiRole }) => {
   const role = getRoleDisplayLabel(apiRole);
   const isParticipant = role === 'Participant';

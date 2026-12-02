@@ -175,14 +175,12 @@ export const useUserManagementFilters = (filters: Record<string, any>, lockProvi
     // combined "All Roles" option for them - they must pick one specific role.
     const roleFilterOptions = isTenantAdmin
       ? roles.map((role: Role) => ({
-          // label: role.label,
           label: getRoleDisplayLabel(role.label),
           value: role.title,
         }))
       : [
           { labelKey: 'admin.filters.allRoles', value: 'all-roles' },
           ...roles.map((role: Role) => ({
-            // label: role.label, // Display label in dropdown
             label: getRoleDisplayLabel(role.label), // Display label in dropdown
             value: role.title, // Use title as value for filtering (unique identifier)
           })),

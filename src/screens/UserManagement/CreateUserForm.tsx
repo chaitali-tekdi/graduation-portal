@@ -250,7 +250,6 @@ export const ProfileModalHeader: React.FC<ProfileModalHeaderProps> = ({
     >
       <Badge bg="$primary600" borderRadius="$md" px="$2" py="$0.5">
         <BadgeText color="$white" fontSize="$xs" textTransform="none">
-          {/* {roleLabel} */}
           {getRoleDisplayLabel(roleLabel)}
         </BadgeText>
       </Badge>
