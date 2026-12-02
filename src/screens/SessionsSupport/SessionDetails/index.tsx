@@ -1,14 +1,16 @@
-import React, { useState, useEffect } from 'react';
-import { Box, Button, ButtonIcon, ButtonText, HStack, Loader, LucideIcon, Pressable, Text, VStack, useAlert, Spinner, Container } from '@ui';
+import React, { useState, useEffect, useRef } from 'react';
+import { Box, Button, ButtonIcon, ButtonText, HStack, Loader, LucideIcon, Pressable, Text, VStack, useAlert, Spinner, Container, Modal } from '@ui';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import PageHeader from '@components/PageHeader';
 import moment from 'moment';
 import openExternalLink from '@utils/openExternalLink';
 import { getSessionDetails } from '../../../services/mentoringService';
-import { requestorAssignMenteesToSession } from '../../../services/SessionSupportServices/sessionRequestorService';
+import { requestorAssignMenteesToSession, getEnrolledMenteeIds } from '../../../services/SessionSupportServices/sessionRequestorService';
 import { getProvincesList } from '../../../services/usersService';
 import AssignParticipantsModal from '../modals/AssignParticipantsModal';
+import { idpSessionStore } from '../idpSessionStore';
+import { SESSION_STATUS } from '@constants/SUPPORT_PROVIDER_CARDS';
 import styles from '../styles';
 
 const SessionDetailsScreen: React.FC = () => {
@@ -22,6 +24,73 @@ const SessionDetailsScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<any>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+
+  // Opened from Sessions & Support in IDP mode: Assign enrolls that participant directly; normal visits keep the picker
+  const [idpMenteeId] = useState<string>(() => {
+    const menteeId = idpSessionStore.read()?.assignContext?.menteeId;
+    return menteeId ? String(menteeId) : '';
+  });
+  const [isIdpAssigned, setIsIdpAssigned] = useState(false);
+  const [isIdpAssigning, setIsIdpAssigning] = useState(false);
+  const [showIdpAssignConfirm, setShowIdpAssignConfirm] = useState(false);
+  // Set when assigned here, so the list page updates that card's seats on the way back
+  const assignedHereRef = useRef(false);
+  const backPressedRef = useRef(false);
+
+  useEffect(() => {
+    if (!idpMenteeId || !sessionId) return;
+    getEnrolledMenteeIds(sessionId)
+      .then((ids) => { if (ids.includes(idpMenteeId)) setIsIdpAssigned(true); })
+      .catch(() => { /* button stays "Assign"; assign re-checks */ });
+  }, [idpMenteeId, sessionId]);
+
+  // Leaving Details for anything other than the Sessions & Support page ends the IDP mode
+  useEffect(() => {
+    if (!idpMenteeId) return;
+    const unsubscribe = navigation.addListener('blur', () => {
+      if (backPressedRef.current) return;
+      try {
+        const state: any = navigation.getState();
+        if (state?.routes?.[state.index]?.name === 'sessions-support') return;
+      } catch { /* fall through and end the mode */ }
+      idpSessionStore.clear();
+    });
+    return unsubscribe;
+  }, [navigation, idpMenteeId]);
+
+  const handleBackToSessions = () => {
+    backPressedRef.current = true;
+    const params = assignedHereRef.current ? { idpAssignedSessionId: sessionId } : undefined;
+    (navigation as any).navigate('sessions-support', params);
+  };
+
+  const handleIdpAssign = async () => {
+    if (!session || isIdpAssigned) return;
+    const id = session.id || session._id;
+    setIsIdpAssigning(true);
+    try {
+      const enrolledIds = await getEnrolledMenteeIds(id);
+      if (enrolledIds.includes(idpMenteeId)) {
+        showAlert('error', t('lc.sessionsSupport.alerts.alreadyAssigned', 'This participant is already assigned to the session.'));
+        setIsIdpAssigned(true);
+        return;
+      }
+      await requestorAssignMenteesToSession(id, [idpMenteeId]);
+      showAlert('success', t('lc.sessionsSupport.alerts.assignSuccess', { count: 1, defaultValue: '1 participant(s) assigned to session successfully.' }));
+      setSession((prev: any) => {
+        if (!prev) return prev;
+        const newRemaining = Math.max(0, (prev.remainingSeats ?? 0) - 1);
+        return { ...prev, seats_remaining: newRemaining, remainingSeats: newRemaining, enrolledSeats: Math.max(0, prev.totalSeats - newRemaining) };
+      });
+      assignedHereRef.current = true;
+      setIsIdpAssigned(true);
+    } catch (err: any) {
+      showAlert('error', err?.response?.data?.message || err?.message || 'Failed to assign participant to session.');
+    } finally {
+      setIsIdpAssigning(false);
+      setShowIdpAssignConfirm(false);
+    }
+  };
 
   // Fetch session details ONLY ONCE when sessionId mounts
   useEffect(() => {
@@ -184,6 +253,14 @@ const SessionDetailsScreen: React.FC = () => {
     return <Loader fullScreen message="Loading..." />;
   }
 
+  // Same rules as the list's direct Assign: not for drafts, ended services, or when no seat is left
+  const canIdpAssign =
+    !!session &&
+    String(session.status || '').toUpperCase() !== SESSION_STATUS.DRAFT &&
+    String(session.status || '').toUpperCase() !== SESSION_STATUS.COMPLETED &&
+    !(session.endMoment && session.endMoment.isBefore(moment())) &&
+    (session.remainingSeats > 0 || isIdpAssigned);
+
   if (!session) {
     return (
       <Box {...styles.detailsScreenRoot}>
@@ -209,7 +286,8 @@ const SessionDetailsScreen: React.FC = () => {
         subtitle={session.mentorName}
         _subtitle={styles.detailsHeaderSubtitle}
         backButtonText={t('lc.sessionsSupport.sessionDetails.backToSessions')}
-        onBackPress={() => { navigation.navigate('sessions-support' as never) }}
+        // onBackPress={() => { navigation.navigate('sessions-support' as never) }}  // IDP mode needs to tell the list what was assigned
+        onBackPress={handleBackToSessions}
         _leftSection={styles.detailsHeaderLeftSection}
         _backButton={styles.detailsHeaderBackButton}
       />
@@ -258,16 +336,35 @@ const SessionDetailsScreen: React.FC = () => {
                   {t('lc.sessionsSupport.sessionDetails.assignSubtitle')}
                 </Text>
               </VStack>
-              <Button
-                variant="solid"
-                {...styles.detailsAssignButton}
-                onPress={() => setIsAssignModalOpen(true)}
-              >
-                <ButtonIcon as={LucideIcon} name="UserPlus" {...styles.detailsAssignIconProps1} />
-                <ButtonText {...styles.detailsAssignButtonText}>
-                  {t('lc.sessionsSupport.sessionDetails.assignParticipants')}
-                </ButtonText>
-              </Button>
+              {idpMenteeId ? (
+                canIdpAssign && (
+                  <Button
+                    variant="solid"
+                    {...styles.detailsAssignButton}
+                    isDisabled={isIdpAssigned || isIdpAssigning}
+                    opacity={isIdpAssigned ? 0.6 : 1}
+                    onPress={() => setShowIdpAssignConfirm(true)}
+                  >
+                    <ButtonIcon as={LucideIcon} name={isIdpAssigned ? 'Check' : 'UserPlus'} {...styles.detailsAssignIconProps1} />
+                    <ButtonText {...styles.detailsAssignButtonText}>
+                      {isIdpAssigned
+                        ? t('lc.sessionsSupport.mySessionCard.assigned', 'Assigned')
+                        : t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+                    </ButtonText>
+                  </Button>
+                )
+              ) : (
+                <Button
+                  variant="solid"
+                  {...styles.detailsAssignButton}
+                  onPress={() => setIsAssignModalOpen(true)}
+                >
+                  <ButtonIcon as={LucideIcon} name="UserPlus" {...styles.detailsAssignIconProps1} />
+                  <ButtonText {...styles.detailsAssignButtonText}>
+                    {t('lc.sessionsSupport.sessionDetails.assignParticipants')}
+                  </ButtonText>
+                </Button>
+              )}
             </Box>
           </VStack>
 
@@ -383,6 +480,25 @@ const SessionDetailsScreen: React.FC = () => {
         onConfirm={handleConfirmAssignment}
         maxSelectable={session?.seats_remaining}
       />
+
+      <Modal
+        isOpen={showIdpAssignConfirm}
+        onClose={() => setShowIdpAssignConfirm(false)}
+        headerTitle={t('lc.sessionsSupport.assignConfirm.title', 'Confirm Assignment')}
+        headerAlignment="baseline"
+        size="md"
+        cancelButtonText={t('common.cancel', 'Cancel')}
+        confirmButtonText={t('lc.sessionsSupport.mySessionCard.assign', 'Assign')}
+        onConfirm={handleIdpAssign}
+        confirmLoading={isIdpAssigning}
+      >
+        <Text>
+          {t('lc.sessionsSupport.assignConfirm.message', {
+            defaultValue: 'Are you sure you want to assign this participant to "{{title}}"?',
+            title: session.title || '',
+          })}
+        </Text>
+      </Modal>
     </Box>
   );
 };

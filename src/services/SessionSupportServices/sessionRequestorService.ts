@@ -57,6 +57,11 @@ export const getRequestSessionsList = async (params: any): Promise<any> => {
       queryParams.append(QUERY_PARAM.IDP_TRAINING_TASK, params.idp_training_task);
     }
 
+    // Additional services keep their service category in `categories`
+    if (params.categories) {
+      queryParams.append(QUERY_PARAM.CATEGORIES, params.categories);
+    }
+
     const endpoint = `${API_ENDPOINTS.USER_SESSIONS_LIST}?${queryParams.toString()}`;
     const response = await api.get(endpoint);
     return response.data;

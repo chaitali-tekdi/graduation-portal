@@ -18,6 +18,7 @@ import {
   SUPPORT_OFFERING_TYPE_VALUES,
   REQUEST_STATUS,
   SESSION_STATUS_LABEL,
+  SESSION_STATUS,
   OFFERING_FILTER_FIELDS as FILTER_FIELDS,
   OFFERING_FILTER_ALL_OPTIONS as FILTER_ALL,
 } from '@constants/SUPPORT_PROVIDER_CARDS';
@@ -29,10 +30,10 @@ import AssetsCard from './AssetsCard';
 import AdditionalServiceCard from './AdditionalServiceCard';
 import { getProvincesList, getSitesByProvince } from '../../services/usersService';
 import { getTrainingSessions, getAdditionalServices, getAssets, mapToAssetItem } from '../../services/SupportOfferingsServices/supportOfferingsService';
-import { getRequestSessionsList, requestorAssignMenteesToSession, getMyRequestsList } from '../../services/SessionSupportServices/sessionRequestorService';
+import { getRequestSessionsList, requestorAssignMenteesToSession, getMyRequestsList, getEnrolledMenteeIds } from '../../services/SessionSupportServices/sessionRequestorService';
 import type { ProvinceEntity } from '@app-types/Users';
 import type { AssetItem } from '../../types/supportOfferingsTypes';
-import { getSessionCategories, getDeliveryModes, getSessionTypesByPillar } from '../../services/mentoringService';
+import { getSessionCategories, getDeliveryModes, getSessionTypesByPillar, getAdditionalServiceCategories } from '../../services/mentoringService';
 import { DEFAULT_FORMAT_OPTIONS, DEFAULT_PILLAR_OPTIONS, DEFAULT_TYPE_OPTIONS } from '../../constants/REQUESTOR_CONSTANTS';
 import { STATUS_OPTIONS as SP_STATUS_OPTIONS } from '../ServiceProvider/SupportOfferings';
 import { RequestorFilter } from './RequestorFilter';
@@ -41,11 +42,35 @@ import supportOfferingsStyles from '../ServiceProvider/SupportOfferings/styles';
 import { RequestFooter } from './RequestorFooter';
 import AssignParticipantsModal from './modals/AssignParticipantsModal';
 import LcMySessionTab, { getSessionBadgeLabel } from './MyTraining&Sessions/LcMySessionTab';
+// import { STORAGE_KEYS } from '@constants/STORAGE_KEYS';  // only the store below used it
+import { idpSessionStore } from './idpSessionStore';
 
 // Fallback filter if the backend doesn't apply `support_offering_type`; normalizes both string
 // and `{ value, label }` shapes across APIs (missing type = assume it belongs).
 
 const HISTORY_FETCH_LIMIT = 100;
+
+// Moved to ./idpSessionStore so Session Details can read the IDP mode too
+// const idpSessionStore = {
+//   save: (data: Record<string, any>) => {
+//     try {
+//       if (typeof window !== 'undefined') window.sessionStorage?.setItem(STORAGE_KEYS.IDP_ASSIGN_CONTEXT, JSON.stringify(data));
+//     } catch { /* storage unavailable */ }
+//   },
+//   read: (): Record<string, any> | null => {
+//     try {
+//       const raw = typeof window !== 'undefined' ? window.sessionStorage?.getItem(STORAGE_KEYS.IDP_ASSIGN_CONTEXT) : null;
+//       return raw ? JSON.parse(raw) : null;
+//     } catch {
+//       return null;
+//     }
+//   },
+//   clear: () => {
+//     try {
+//       if (typeof window !== 'undefined') window.sessionStorage?.removeItem(STORAGE_KEYS.IDP_ASSIGN_CONTEXT);
+//     } catch { /* storage unavailable */ }
+//   },
+// };
 
 // Browse tabs only list offerings that can still be joined: Upcoming or In Progress (completed ones live in History)
 const BROWSE_VISIBLE_STATUSES: string[] = [SESSION_STATUS_LABEL.UPCOMING, SESSION_STATUS_LABEL.IN_PROGRESS];
@@ -122,6 +147,44 @@ const SessionsSupportScreen: React.FC = () => {
     }
   };
 
+  // Sessions the IDP participant was assigned to on this page; their cards show "Assigned"
+  const [assignedSessionIds, setAssignedSessionIds] = useState<string[]>([]);
+  const markSessionAssigned = (sessionId: string | number) =>
+    setAssignedSessionIds((prev) => (prev.includes(String(sessionId)) ? prev : [...prev, String(sessionId)]));
+
+  // IDP flow: enroll the task's participant straight into the chosen session, then return to the IDP
+  // Returns true once the participant is in the session, so the card can switch to "Assigned"
+  const handleDirectAssign = async (item: any): Promise<boolean> => {
+    if (!assignContext?.menteeId) return false;
+    const sessionId = item.id || item._id;
+    try {
+      const enrolledIds = await getEnrolledMenteeIds(sessionId);
+      // if (enrolledIds.includes(assignContext.menteeId)) {  // ids come back as strings
+      if (enrolledIds.includes(String(assignContext.menteeId))) {
+        showAlert('error', t('lc.sessionsSupport.alerts.alreadyAssigned', 'This participant is already assigned to the session.'));
+        markSessionAssigned(sessionId);
+        return true;
+      }
+      await requestorAssignMenteesToSession(sessionId, [assignContext.menteeId]);
+      showAlert('success', t('lc.sessionsSupport.alerts.assignSuccess', { count: 1, defaultValue: '1 participant(s) assigned to session successfully.' }));
+      // Stay on this page (no redirect back to the IDP); just update the card's seat count
+      // navigation.goBack();
+      const decrementSeat = (session: any) =>
+        (session.id || session._id) === sessionId
+          ? { ...session, seats_remaining: Math.max(0, (session.seats_remaining ?? session.seats_limit ?? 0) - 1) }
+          : session;
+      setMySessions((prev) => prev.map(decrementSeat));
+      // Browse list too (additional service cards assign from there)
+      setItems((prev) => prev.map(decrementSeat));
+      markSessionAssigned(sessionId);
+      return true;
+    } catch (err: any) {
+      console.error('Error assigning participant from IDP:', err);
+      showAlert('error', err?.response?.data?.message || err?.message || 'Failed to assign participant to session.');
+      return false;
+    }
+  };
+
   const handleConfirmAssignment = async (selectedIds: string[]): Promise<boolean> => {
     if (!selectedSession) return false;
     const sessionId = selectedSession.id || selectedSession._id;
@@ -157,6 +220,65 @@ const SessionsSupportScreen: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>(SUPPORT_OFFERING_TABS.SESSIONS);
   const [activeSubTab, setActiveSubTab] = useState<string>(SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS);
   const [refreshRequests, setRefreshRequests] = useState<number>(0);
+  // Set when opened from an IDP task: Assign enrolls this participant directly, without the participant picker
+  const [assignContext, setAssignContext] = useState<{ menteeId: string; taskId?: string; menteeName?: string } | null>(null);
+  // Opened from IDP via "Myself": only the current tab and Create A Session stay usable
+  const isIdpAssignMode = !!assignContext;
+  // Opened from an IDP additional-service task: locked to one tab, only the listed sub-tabs usable, header buttons off
+  const [idpTabLock, setIdpTabLock] = useState<{ tab: string; subTabs: string[] } | null>(null);
+  const isIdpLocked = isIdpAssignMode || !!idpTabLock;
+  const isIdpAssignModeRef = useRef(false);
+  isIdpAssignModeRef.current = isIdpLocked;
+  // Create A Session is part of the IDP flow, so leaving for it keeps the IDP mode for the return
+  const keepIdpModeOnBlurRef = useRef(false);
+  // Bumped when the IDP mode ends so the filter bar remounts without the IDP pillar still selected
+  const [filterResetCount, setFilterResetCount] = useState(0);
+
+  // Bumped on return from Session Details so the cards re-check who is enrolled
+  const [enrollmentRecheck, setEnrollmentRecheck] = useState(0);
+
+  const endIdpMode = () => {
+    idpSessionStore.clear();
+    setAssignContext(null);
+    setIdpTabLock(null);
+    setInitialFilterValue(undefined);
+    setFilters({});
+    setFilterResetCount((count) => count + 1);
+  };
+
+  // Leaving this page any other way (e.g. another menu) ends the IDP mode, so the next normal visit has every tab enabled
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('blur', () => {
+      if (keepIdpModeOnBlurRef.current) {
+        keepIdpModeOnBlurRef.current = false;
+        return;
+      }
+      if (!isIdpAssignModeRef.current) return;
+      endIdpMode();
+    });
+    // Back from Session Details: it clears the saved mode if the user went elsewhere from there
+    const unsubscribeFocus = navigation.addListener('focus', () => {
+      if (!isIdpAssignModeRef.current) return;
+      if (!idpSessionStore.read()) {
+        endIdpMode();
+        return;
+      }
+      setEnrollmentRecheck((count) => count + 1);
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeFocus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation]);
+
+  // View Details stays inside the IDP flow, so its blur keeps the mode
+  const keepIdpModeForDetails = () => {
+    if (isIdpLocked) keepIdpModeOnBlurRef.current = true;
+  };
+  // Pillar/type pre-selected by the IDP task; seeds the filter bar and is dropped on the first manual tab change
+  const [initialFilterValue, setInitialFilterValue] = useState<Record<string, any> | undefined>(undefined);
+  const pendingInitialFiltersRef = useRef<Record<string, any> | null>(null);
 
   // Capture newly created session or request from navigation params
   useEffect(() => {
@@ -171,18 +293,78 @@ const SessionsSupportScreen: React.FC = () => {
       // Switch to My Sessions tab so the user sees the new session
       setActiveTab(SUPPORT_OFFERING_TABS.SESSIONS);
       setActiveSubTab(SUPPORT_OFFERING_SUB_TABS.MY_SESSIONS);
+      // IDP flow: a session published from here is assigned to the IDP participant right away
+      const newSessionId = params.newSession.id || params.newSession._id;
+      const isDraftSession = String(params.newSession.status || '').toUpperCase() === SESSION_STATUS.DRAFT;
+      if (assignContext?.menteeId && newSessionId && !isDraftSession) {
+        handleDirectAssign(params.newSession);
+      }
       // Clear the param so re-visits don't re-add it
       navigation.setParams({ newSession: undefined } as any);
     }
+    // Session Details assigned the IDP participant: update that card's seats and show "Assigned"
+    if (params?.idpAssignedSessionId) {
+      const assignedId = String(params.idpAssignedSessionId);
+      const decrementSeat = (session: any) =>
+        String(session.id || session._id) === assignedId
+          ? { ...session, seats_remaining: Math.max(0, (session.seats_remaining ?? session.seats_limit ?? 0) - 1) }
+          : session;
+      setItems((prev) => prev.map(decrementSeat));
+      setMySessions((prev) => prev.map(decrementSeat));
+      markSessionAssigned(assignedId);
+      navigation.setParams({ idpAssignedSessionId: undefined } as any);
+    }
     if (params?.activeSubTab) {
-      setActiveTab(params.activeTab || SUPPORT_OFFERING_TABS.SESSIONS);
+      const nextTab = params.activeTab || SUPPORT_OFFERING_TABS.SESSIONS;
+      const initialFilters = params.initialFilters as Record<string, any> | undefined;
+      setAssignContext(params.assignContext?.menteeId ? params.assignContext : null);
+      setIdpTabLock(params.idpTabLock?.tab ? params.idpTabLock : null);
+      // Remember the IDP mode so a page refresh (which drops route params) stays in it
+      // if (params.assignContext?.menteeId) {  // tab lock also needs to survive a refresh
+      if (params.assignContext?.menteeId || params.idpTabLock?.tab) {
+        idpSessionStore.save({
+          assignContext: params.assignContext,
+          idpTabLock: params.idpTabLock,
+          initialFilters,
+          activeTab: nextTab,
+          activeSubTab: params.activeSubTab,
+        });
+      } else {
+        idpSessionStore.clear();
+      }
+      setInitialFilterValue(initialFilters);
+      if (initialFilters) {
+        setFilters(initialFilters);
+        // The sub-tab change below resets filters, so it re-applies these instead of clearing them
+        if (params.activeSubTab !== activeSubTab) pendingInitialFiltersRef.current = initialFilters;
+      }
+      setActiveTab(nextTab);
       setActiveSubTab(params.activeSubTab);
       if (params.refreshRequests) {
         setRefreshRequests(params.refreshRequests);
       }
-      navigation.setParams({ activeTab: undefined, activeSubTab: undefined, refreshRequests: undefined } as any);
+      navigation.setParams({ activeTab: undefined, activeSubTab: undefined, refreshRequests: undefined, initialFilters: undefined, assignContext: undefined, idpTabLock: undefined } as any);
     }
   }, [route?.params]);
+
+  // After a page refresh the route params are gone, so restore the IDP mode saved above
+  useEffect(() => {
+    if ((route?.params as any)?.activeSubTab) return;
+    const saved = idpSessionStore.read();
+    // if (!saved?.assignContext?.menteeId) return;  // tab lock (additional service) is restored too
+    if (!saved?.assignContext?.menteeId && !saved?.idpTabLock?.tab) return;
+    setAssignContext(saved.assignContext?.menteeId ? saved.assignContext : null);
+    setIdpTabLock(saved.idpTabLock?.tab ? saved.idpTabLock : null);
+    setInitialFilterValue(saved.initialFilters);
+    if (saved.initialFilters) {
+      setFilters(saved.initialFilters);
+      if (saved.activeSubTab !== activeSubTab) pendingInitialFiltersRef.current = saved.initialFilters;
+    }
+    setActiveTab(saved.activeTab || SUPPORT_OFFERING_TABS.SESSIONS);
+    setActiveSubTab(saved.activeSubTab || SUPPORT_OFFERING_SUB_TABS.MY_SESSIONS);
+    // Runs once on mount only: it restores the state a page refresh lost
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
 
   const [filters, setFilters] = useState<Record<string, any>>({});
@@ -191,6 +373,8 @@ const SessionsSupportScreen: React.FC = () => {
   const [allSiteOptions, setAllSiteOptions] = useState<any[]>([]);
   const [siteOptions, setSiteOptions] = useState(DEFAULT_SITE_OPTIONS);
   const [pillarOptions, setPillarOptions] = useState(DEFAULT_PILLAR_OPTIONS);
+  // Additional Services list their own service categories (same as the SP create form) instead of training pillars
+  const [serviceCategoryOptions, setServiceCategoryOptions] = useState(DEFAULT_PILLAR_OPTIONS);
   const [typeOptions, setTypeOptions] = useState(DEFAULT_TYPE_OPTIONS);
   // SP "My Support Interventions" status options, limited to the two statuses LC needs (plus "All Statuses")
   const [statusOptions, setStatusOptions] = useState<any[]>(
@@ -205,6 +389,36 @@ const SessionsSupportScreen: React.FC = () => {
   const browseHiddenCountRef = useRef(0);
   const historyLoadedCountRef = useRef(0);
   const [_loading, setLoading] = useState<boolean>(false);
+
+  // IDP mode: "Assigned" is only in memory, so after a refresh check the backend for the listed cards
+  const enrollmentCheckedRef = useRef<{ menteeId: string; recheck: number; ids: Set<string> }>({ menteeId: '', recheck: 0, ids: new Set() });
+  useEffect(() => {
+    const menteeId = assignContext?.menteeId ? String(assignContext.menteeId) : '';
+    if (!menteeId) return;
+    if (enrollmentCheckedRef.current.menteeId !== menteeId) {
+      enrollmentCheckedRef.current = { menteeId, recheck: enrollmentRecheck, ids: new Set() };
+      setAssignedSessionIds([]);
+    } else if (enrollmentCheckedRef.current.recheck !== enrollmentRecheck) {
+      enrollmentCheckedRef.current = { menteeId, recheck: enrollmentRecheck, ids: new Set() };
+    }
+    const checked = enrollmentCheckedRef.current.ids;
+    const toCheck = [...items, ...mySessions]
+      .map((session: any) => String(session?.id || session?._id || ''))
+      .filter((id) => id && !checked.has(id));
+    if (toCheck.length === 0) return;
+    toCheck.forEach((id) => checked.add(id));
+    toCheck.forEach(async (id) => {
+      try {
+        const enrolledIds = await getEnrolledMenteeIds(id);
+        if (enrolledIds.includes(menteeId)) markSessionAssigned(id);
+      } catch {
+        // Not marked as checked, so it is tried again on the next list change
+        checked.delete(id);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assignContext?.menteeId, items, mySessions, enrollmentRecheck]);
+
   const [counts, setCounts] = useState({
     sessions: 0,
     additional_services: 0,
@@ -224,6 +438,8 @@ const SessionsSupportScreen: React.FC = () => {
     if (key === activeTab) return;
     // Every tab's Browse sub-tab shares the same key, so filters are cleared here or they would carry over to the new tab
     setFilters({});
+    setInitialFilterValue(undefined);
+    setAssignContext(null);
     setPage(1);
     setItems([]);
     setActiveTab(key);
@@ -239,6 +455,7 @@ const SessionsSupportScreen: React.FC = () => {
   const handleSubTabChange = (key: string) => {
     if (key === activeSubTab) return;
     setFilters({});
+    setInitialFilterValue(undefined);
     setPage(1);
     setItems([]);
     setActiveSubTab(key);
@@ -275,10 +492,11 @@ const SessionsSupportScreen: React.FC = () => {
     let isMounted = true;
     const fetchFilterData = async () => {
       try {
-        const [provincesData, categoriesData, deliveryModesData] = await Promise.all([
+        const [provincesData, categoriesData, deliveryModesData, serviceCategoriesData] = await Promise.all([
           getProvincesList().catch(() => []),
           getSessionCategories().catch(() => []),
           getDeliveryModes().catch(() => []),
+          getAdditionalServiceCategories().catch(() => []),
         ]);
 
         if (isMounted) {
@@ -309,6 +527,16 @@ const SessionsSupportScreen: React.FC = () => {
               })),
             ];
             setPillarOptions(dynamicPillars);
+          }
+
+          if (serviceCategoriesData && serviceCategoriesData.length > 0) {
+            setServiceCategoryOptions([
+              { label: 'All Pillars', value: FILTER_ALL.ALL_PILLARS },
+              ...serviceCategoriesData.map((c: any) => ({
+                label: c.label || c.name || c.value,
+                value: c.value,
+              })),
+            ]);
           }
 
           if (deliveryModesData && deliveryModesData.length > 0) {
@@ -443,7 +671,8 @@ const SessionsSupportScreen: React.FC = () => {
   // Reset page and filters when active sub-tab changes
   useEffect(() => {
     setPage(1);
-    setFilters({});
+    setFilters(pendingInitialFiltersRef.current ?? {});
+    pendingInitialFiltersRef.current = null;
     setItems([]);
   }, [activeSubTab]);
 
@@ -491,8 +720,10 @@ const SessionsSupportScreen: React.FC = () => {
 
         const params: any = { page, limit, isSessionsSupport: true };
 
-        // Filters only apply to the Browse sub-tab of each main tab; other sub-tabs list everything unfiltered
-        if (activeSubTab === SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS) {
+        // Filters apply to the Browse sub-tab of each main tab and to My Trainings & Sessions; other sub-tabs list everything unfiltered
+        const isMyTrainingSessions =
+          activeSubTab === SUPPORT_OFFERING_SUB_TABS.MY_SESSIONS && activeTab === SUPPORT_OFFERING_TABS.SESSIONS;
+        if (activeSubTab === SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS || isMyTrainingSessions) {
           // Any filter not handled below is passed through under its own name, so new filters need no change here
           const specialFilters: string[] = [
             FILTER_FIELDS.PROVINCE,
@@ -505,12 +736,18 @@ const SessionsSupportScreen: React.FC = () => {
               params[key] = filters[key];
             }
           });
-          params.idp_training_task = idpTrainingTask;
+          // Additional services keep the category in `categories` and tags in `idp_tasks`, not in idp_training_task
+          // params.idp_training_task = idpTrainingTask;
+          if (activeTab === SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES) {
+            if (selectedPillar && selectedPillar !== FILTER_ALL.ALL_PILLARS) params.categories = selectedPillar;
+          } else {
+            params.idp_training_task = idpTrainingTask;
+          }
 
-          // Browse defaults to the user's own provinces
+          // Browse defaults to the user's own provinces; My sessions only narrows when a province is picked
           if (hasSelectedProvince) {
             params.provinces = selectedProvince;
-          } else if (allowedProvinces.length > 0) {
+          } else if (!isMyTrainingSessions && allowedProvinces.length > 0) {
             params.provinces = allowedProvinces.join(',');
           }
 
@@ -601,9 +838,33 @@ const SessionsSupportScreen: React.FC = () => {
             });
             totalCount = result?.result?.count ?? result?.total ?? result?.count ?? (result?.result?.total ?? fetchedData.length);
           } else {
-            result = await getTrainingSessions({});
-            fetchedData = result?.result?.data || [];
-            totalCount = result?.result?.count ?? result?.total ?? result?.count ?? (result?.result?.total ?? fetchedData.length);
+            // createdSessions matches meta values exactly, so a comma list of types finds nothing, and newer
+            // sessions keep their type in meta.idp_tasks; so the pillar/type filter is applied on the list here
+            const hasPillarFilter = !!selectedPillar && selectedPillar !== FILTER_ALL.ALL_PILLARS;
+            const hasTypeFilter = hasPillarFilter && !!selectedType && selectedType !== FILTER_ALL.ALL_TYPES;
+            const myParams = { ...params };
+            delete myParams.idp_training_task;
+            result = await getTrainingSessions(hasPillarFilter ? { ...myParams, page: 1, limit: 100 } : myParams);
+            const rawData: any[] = result?.result?.data || [];
+            const toValues = (val: any): string[] =>
+              (Array.isArray(val) ? val : val ? [val] : []).map((v: any) => String(v?.value ?? v).toLowerCase());
+            // createdSessions does not return `categories`, so the pillar is matched through the session's type
+            const pillarTypes = pillarTypeValues.map((value: string) => String(value).toLowerCase());
+            // A type that is not one of the pillar's types (e.g. a custom IDP task) falls back to the pillar match
+            const typeToMatch = hasTypeFilter && pillarTypes.includes(String(selectedType).toLowerCase())
+              ? String(selectedType).toLowerCase()
+              : null;
+            fetchedData = hasPillarFilter
+              ? rawData.filter((session: any) => {
+                const sessionTypes = [...toValues(session.meta?.idp_tasks ?? session.idp_tasks), ...toValues(session.meta?.idp_training_task ?? session.idp_training_task)];
+                if (typeToMatch) return sessionTypes.includes(typeToMatch);
+                const categories = toValues(session.categories ?? session.meta?.categories);
+                return categories.includes(String(selectedPillar).toLowerCase()) || sessionTypes.some((type) => pillarTypes.includes(type));
+              })
+              : rawData;
+            totalCount = hasPillarFilter
+              ? fetchedData.length
+              : result?.result?.count ?? result?.total ?? result?.count ?? (result?.result?.total ?? fetchedData.length);
           }
 
         } else if (activeTab === SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES) {
@@ -613,9 +874,22 @@ const SessionsSupportScreen: React.FC = () => {
           } else {
             res = await getRequestSessionsList({ ...params, support_offering_type: SUPPORT_OFFERING_TYPE_VALUES.ADDITIONAL_SERVICE });
           }
+          // Category/tag also checked here in case the list API ignores them; items without the field are kept
+          const toValues = (val: any): string[] =>
+            (Array.isArray(val) ? val : val ? [val] : []).map((v: any) => String(v?.value ?? v).toLowerCase());
+          const hasCategoryFilter = !!params.categories;
+          const hasTagFilter = hasCategoryFilter && !!selectedType && selectedType !== FILTER_ALL.ALL_TYPES;
+          const matchesServiceFilters = (item: any) => {
+            const categories = item.categories ?? item.meta?.categories;
+            if (hasCategoryFilter && categories !== undefined && !toValues(categories).includes(String(params.categories).toLowerCase())) return false;
+            const tags = item.idp_tasks ?? item.meta?.idp_tasks;
+            if (hasTagFilter && tags !== undefined && !toValues(tags).includes(String(selectedType).toLowerCase())) return false;
+            return true;
+          };
           const rawList = keepBrowsable(
             (Array.isArray(res) ? res : (res as any)?.result?.data || (res as any)?.result || [])
-              .filter((item: any) => matchesOfferingType(item, SUPPORT_OFFERING_TYPE_VALUES.ADDITIONAL_SERVICE)),
+              .filter((item: any) => matchesOfferingType(item, SUPPORT_OFFERING_TYPE_VALUES.ADDITIONAL_SERVICE))
+              .filter((item: any) => !isBrowseSubTab || matchesServiceFilters(item)),
           );
           fetchedData = rawList.map((item: any) => {
             const session = item.session || item.session_details || {};
@@ -710,7 +984,14 @@ const SessionsSupportScreen: React.FC = () => {
     <HStack {...styles.headerTitleHStack}>
       <LucideIcon name="LifeBuoy" size={24} color="#8B2842" />
       <Text {...styles.headerTitleText}>
-        {t('lc.pageTitle.sessions-support')}
+        {/* {t('lc.pageTitle.sessions-support')} */}
+        {/* Opened from a participant's IDP: name the participant; normal visits keep the plain title */}
+        {isIdpLocked && assignContext?.menteeName
+          ? t('lc.sessionsSupport.titleForParticipant', {
+              name: assignContext.menteeName,
+              defaultValue: 'Support & Interventions for {{name}}',
+            })
+          : t('lc.pageTitle.sessions-support')}
       </Text>
     </HStack>
   );
@@ -724,13 +1005,26 @@ const SessionsSupportScreen: React.FC = () => {
         rightSection={
           <Box {...styles.rightSectionBox}>
             <HStack {...styles.rightSectionHStack}>
-              <Button {...styles.createSessionBtn} onPress={() => navigation.navigate(ROUTES.SESSIONS_SUPPORT_CREATE as never)}>
+              <Button
+                {...styles.createSessionBtn}
+                isDisabled={!!idpTabLock}
+                opacity={idpTabLock ? 0.5 : 1}
+                onPress={() => {
+                  if (isIdpAssignMode) keepIdpModeOnBlurRef.current = true;
+                  navigation.navigate(ROUTES.SESSIONS_SUPPORT_CREATE as never);
+                }}
+              >
                 <ButtonIcon as={LucideIcon} name="Plus" size={16} color="$textForegroundColor" />
                 <ButtonText {...styles.createSessionBtnText}>
                   {t('lc.sessionsSupport.createSession')}
                 </ButtonText>
               </Button>
-              <Button {...styles.requestSupportBtn} onPress={() => setIsDropdownOpen(prev => !prev)}>
+              <Button
+                {...styles.requestSupportBtn}
+                onPress={() => setIsDropdownOpen(prev => !prev)}
+                isDisabled={isIdpLocked}
+                opacity={isIdpLocked ? 0.5 : 1}
+              >
                 <ButtonIcon as={LucideIcon} name="Plus" size={16} color="$white" />
                 <ButtonText {...styles.requestSupportBtnText}>
                   {t('lc.sessionsSupport.requestSupport')}
@@ -787,7 +1081,7 @@ const SessionsSupportScreen: React.FC = () => {
             {displayTabs.map((tab) => (
               <TabButton
                 key={tab.key}
-                tab={tab}
+                tab={isIdpLocked && tab.key !== activeTab ? { ...tab, isDisabled: true } : tab}
                 isActive={activeTab === tab.key}
                 onPress={handleTabChange}
                 variant="ButtonTab"
@@ -811,7 +1105,11 @@ const SessionsSupportScreen: React.FC = () => {
                 {subTabs.map((tab) => (
                   <TabButton
                     key={tab.key}
-                    tab={tab}
+                    tab={
+                      (idpTabLock ? !idpTabLock.subTabs.includes(tab.key) : isIdpAssignMode && tab.key !== activeSubTab)
+                        ? { ...tab, isDisabled: true }
+                        : tab
+                    }
                     isActive={activeSubTab === tab.key}
                     onPress={handleSubTabChange}
                     _text={supportOfferingsStyles.tabTextProps}
@@ -830,15 +1128,18 @@ const SessionsSupportScreen: React.FC = () => {
           {activeSubTab === SUPPORT_OFFERING_SUB_TABS.BROWSE_SESSIONS ? (
             <>
               <RequestorFilter
-                key={activeTab}
+                key={`${activeTab}-${filterResetCount}`}
                 filters={filters}
                 onFilterChange={handleFilterChange}
                 provinceOptions={provinceOptions}
                 siteOptions={siteOptions}
-                pillarOptions={pillarOptions}
+                // pillarOptions={pillarOptions}
+                pillarOptions={activeTab === SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES ? serviceCategoryOptions : pillarOptions}
+                hideFormat={activeTab === SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES}
                 typeOptions={typeOptions}
                 statusOptions={statusOptions}
                 formatOptions={formatOptions}
+                initialValue={initialFilterValue}
                 shouldDisableSite={!effectiveProvince}
                 shouldDisableType={!filters[FILTER_FIELDS.PILLAR] || filters[FILTER_FIELDS.PILLAR] === FILTER_ALL.ALL_PILLARS}
               />
@@ -870,6 +1171,10 @@ const SessionsSupportScreen: React.FC = () => {
                   isLoadingMore={_loading && page > 1}
                   provinces={provincesList}
                   sites={allSiteOptions}
+                  assignMode={!!assignContext}
+                  onDirectAssign={handleDirectAssign}
+                  assignedIds={assignedSessionIds}
+                  onViewDetails={keepIdpModeForDetails}
                 />
               )}
 
@@ -884,7 +1189,24 @@ const SessionsSupportScreen: React.FC = () => {
               )}
             </>
           ) : activeSubTab === SUPPORT_OFFERING_SUB_TABS.MY_SESSIONS ? (
-            mySessions.length > 0 ? (
+            <>
+            {activeTab === SUPPORT_OFFERING_TABS.SESSIONS && (
+              <RequestorFilter
+                key={`my-${activeTab}-${filterResetCount}`}
+                filters={filters}
+                onFilterChange={handleFilterChange}
+                provinceOptions={provinceOptions}
+                siteOptions={siteOptions}
+                pillarOptions={pillarOptions}
+                typeOptions={typeOptions}
+                statusOptions={SP_STATUS_OPTIONS}
+                formatOptions={formatOptions}
+                initialValue={initialFilterValue}
+                shouldDisableSite={!effectiveProvince}
+                shouldDisableType={!filters[FILTER_FIELDS.PILLAR] || filters[FILTER_FIELDS.PILLAR] === FILTER_ALL.ALL_PILLARS}
+              />
+            )}
+            {mySessions.length > 0 ? (
               <VStack {...styles.mySessionsListVStack}>
                 {mySessions.map((session, idx) => (
                   <LcMySessionTab
@@ -892,6 +1214,9 @@ const SessionsSupportScreen: React.FC = () => {
                     item={session}
                     isFirst={idx === 0}
                     onAssignParticipants={handleAssignSessionClick}
+                    assignMode={!!assignContext}
+                    onDirectAssign={handleDirectAssign}
+                    isAssigned={assignedSessionIds.includes(String(session.id || session._id))}
                     onEditSession={(sessionId) => {
                       (navigation as any).navigate(ROUTES.SESSIONS_SUPPORT_CREATE_SESSION, {
                         type: FORM_MODE.EDIT,
@@ -918,7 +1243,8 @@ const SessionsSupportScreen: React.FC = () => {
                       </Text> */}
                     </VStack>
                   </Box>
-                )
+                )}
+            </>
           ) : activeSubTab === SUPPORT_OFFERING_SUB_TABS.HISTORY && activeTab === SUPPORT_OFFERING_TABS.ADDITIONAL_SERVICES ? (
             // Same card as My Requests (provider, requested date, notes, View Details -> request details page)
             <MyRequests
