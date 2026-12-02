@@ -38,6 +38,7 @@ export const API_ENDPOINTS = {
   BULK_USER_CREATE: `${prefix}/user/v1/tenant/bulkUserCreate`,
   PROGRAM_USERS_SEARCH: `${prefix}/project/v1/programUsers/search`, // Search program users (LCs, participants, etc.),
   UPDATE_ENTITY: `${prefix}/project/v1/programUsers/updateEntityProfile`,
+  REASSIGN_PARTICIPANTS: `${prefix}/brac-utility/v1/reassignment/start`, // Move participants from one LC to another
   GENERATE_CERTIFICATE: (projectId: string) => `${prefix}/project/v1/userProjects/update/${projectId}`,
   PROJECT_DETAILS: (projectId: string) => `${prefix}/project/v1/userProjects/details/${projectId}`,
 };

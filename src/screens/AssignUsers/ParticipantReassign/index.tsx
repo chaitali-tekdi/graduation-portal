@@ -1,0 +1,693 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ViewProps, TextProps } from 'react-native';
+import {
+  VStack,
+  HStack,
+  Text,
+  Card,
+  Box,
+  LucideIcon,
+  Heading,
+  Button,
+  ButtonText,
+  Badge,
+  BadgeText,
+  Checkbox,
+  CheckboxIndicator,
+  CheckboxIcon,
+  CheckIcon,
+  Pressable,
+  useToast,
+  Toast,
+  ToastTitle,
+} from '@ui';
+import DataTable from '@components/DataTable';
+import PaginationControls from '@components/DataTable/PaginationControls';
+import FilterButton from '@components/Filter';
+import { AssignUsersStyles as CardStyles } from '@components/UserAvatarCard/Styles';
+import { styles as tableStyles } from '@components/DataTable/Styles';
+import type { ColumnDef } from '@app-types/components';
+import { useLanguage } from '@contexts/LanguageContext';
+import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
+import { theme } from '@config/theme';
+import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
+import { getInitials } from '@utils/helper';
+import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
+import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcLabel, type LCItem } from './lcData';
+import { reassignParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
+import { getUsersList } from '../../../services/usersService';
+import { ParticipantReassignStyles as styles } from './Styles';
+import DestinationPolicy from './DestinationPolicy';
+import ReassignParticipantModal, { type ReassignParticipant } from './ReassignParticipantModal';
+
+declare const process: { env: { [key: string]: string | undefined } } | undefined;
+
+
+const ALL_LCS = 'all-lcs';
+
+const ParticipantReassign = () => {
+  const { t } = useLanguage();
+  const { user } = useAuth();
+  const isSupervisor = useIsSupervisor();
+  // Supervisor / tenant admin only works with their own mapped LCs
+  const supervisorId = isSupervisor ? String((user as any)?.id || (user as any)?._id || '') : undefined;
+  const [filterValues, setFilterValues] = useState<Record<string, any>>({});
+  const [lcs, setLcs] = useState<LCItem[]>([]);
+  const [participants, setParticipants] = useState<any[]>([]);
+    const [lcsLoaded, setLcsLoaded] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [reassignTarget, setReassignTarget] = useState<ReassignParticipant | null>(null);
+  const [bulkTarget, setBulkTarget] = useState<{ id: string; name: string; reason: string; participants: ReassignParticipant[] } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  // Static participant details (province, site, pathway) by id: they don't change on reassignment, so they are
+  // read once from the entities API of an LC the user picks and then reused (no per-participant / per-LC refetch)
+  const detailsRef = useRef<Record<string, any>>({});
+  const [detailsVersion, setDetailsVersion] = useState(0);
+  // Which LC + participant set the details were last read for (one read per LC / membership change)
+  const detailsSigRef = useRef('');
+  const selectedLcRef = useRef('');
+  // The selected LC when it isn't part of the loaded LC list (that list is capped)
+  const [extraScope, setExtraScope] = useState<{ lc: LCItem; rows: any[] } | null>(null);
+  // id -> name of LCs seen in the filter (the filter value is just the id)
+  const lcNamesRef = useRef<Map<string, string>>(new Map());
+  const toast = useToast();
+
+  const { filterByProvince, site, search, fromLC } = filterValues;
+  const selectedLcId = fromLC && fromLC !== ALL_LCS ? String(fromLC) : '';
+
+  const { filters: provinceSiteFilters } = useParticipantFilterOptions(filterByProvince, true);
+
+  // Feeds the shared "choose LC" modal with one account-search call per page (same approach as Choose Supervisor),
+  // so opening the filter never depends on / triggers the per-LC participant requests.
+  // Province/site are parameters so the Reassign modal's "New Linkage Champion" uses this exact same fetch.
+  const fetchLCs = useCallback(
+    async (
+      { page, limit, search }: { page: number; limit: number; search?: string },
+      filterByProvince?: any,
+      site?: any
+    ) => {
+      const isAll = (v: any) => !v || String(v).startsWith('all-');
+      let rows: any[];
+      let count: number | undefined;
+      if (supervisorId) {
+        // Supervisor / tenant admin: only the LCs mapped to them (same call Assign Users makes)
+        // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+        const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+        const res = await getMappedLCsForSupervisor({
+          userId: supervisorId,
+          programId,
+          type: 'org_admin',
+          page,
+          limit,
+          search: search || '',
+        });
+        rows = (res.result?.data || []).map((r: any) => ({
+          ...r,
+          id: r.userId || r.userDetails?.id,
+          name: r.name || r.userDetails?.name,
+        }));
+        count = res.result?.total ?? res.result?.count ?? res.total;
+      } else {
+        const res = await getUsersList({
+          tenant_code: 'brac',
+          type: 'org_admin',
+          role: 'org_admin',
+          page,
+          limit,
+          search: search || undefined,
+          province: isAll(filterByProvince) ? undefined : String(filterByProvince),
+          site: isAll(site) ? undefined : String(site),
+        });
+        rows = res.result?.data || [];
+        count = res.result?.total ?? res.result?.count;
+      }
+      // Same label + active-participant count as the Select Destination LC modal: counts come from the shared,
+      // cached LC list (no extra requests)
+      let countsById = new Map<string, LCItem>();
+      try {
+        // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+        const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+        if (programId) countsById = new Map((await loadLinkageChampions(programId, supervisorId)).map((lc) => [lc.id, lc]));
+      } catch (e) {
+        console.warn('Could not load LC participant counts', e);
+      }
+      rows.forEach((r: any) => r.id && lcNamesRef.current.set(String(r.id), r.name || r.full_name || r.email || ''));
+      return {
+        data: rows
+          .filter((r: any) => r.id)
+          .map((r: any) => {
+            const name = r.name || r.full_name || r.email || '';
+            const known = countsById.get(String(r.id));
+            return {
+              ...r,
+              value: String(r.id),
+              label: formatLcLabel(known ?? { name, site: '', count: 0 }, t),
+              name,
+            };
+          }),
+        total: count ?? rows.length,
+      };
+    },
+    [supervisorId, t]
+  );
+  const fetchLCsForSelect = useCallback(
+    (params: { page: number; limit: number; search?: string }) => fetchLCs(params, filterByProvince, site),
+    [fetchLCs, filterByProvince, site]
+  );
+
+  const filterOptions = useMemo(() => {
+    const [provinceFilter, siteFilter] = provinceSiteFilters;
+    return [
+      provinceFilter && { ...provinceFilter, nameKey: 'admin.assignUsers.participantReassign.province' },
+      siteFilter && { ...siteFilter, nameKey: 'admin.assignUsers.participantReassign.site' },
+      {
+        nameKey: 'admin.assignUsers.participantReassign.fromCurrentLC',
+        attr: 'fromLC',
+        // Opens the shared paginated "choose LC" modal; its title comes from placeholderKey
+        type: 'paginated-select' as const,
+        bg: '#FFFFFF',
+        placeholderKey: 'admin.assignUsers.participantReassign.allLCs',
+        fetchFn: fetchLCsForSelect,
+        // Re-query only when the scope changes (not when the per-LC participant data loads)
+        dependencyKey: `${filterByProvince ?? ''}|${site ?? ''}|${supervisorId ?? ''}`,
+        pageSize: 20,
+        showSearch: true,
+      },
+      {
+        nameKey: 'admin.assignUsers.participantReassign.searchLabel',
+        attr: 'search',
+        type: 'search' as const,
+        data: [],
+        placeholderKey: 'admin.assignUsers.participantReassign.searchPlaceholder',
+      },
+    ].filter(Boolean);
+  }, [provinceSiteFilters, fetchLCsForSelect, filterByProvince, site, supervisorId]);
+
+  // Fetch all LCs with the participants currently assigned to each
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+      const programId = process.env.GLOBAL_LC_PROGRAM_ID;
+      if (!programId) {
+        console.error('GLOBAL_LC_PROGRAM_ID is not defined in environment variables');
+        setLcsLoaded(true);
+        return;
+      }
+      try {
+        const list = await loadLinkageChampions(programId, supervisorId);
+        if (!cancelled) setLcs(list);
+      } catch (error) {
+        console.error('Error fetching linkage champions:', error);
+        if (!cancelled) setLcs([]);
+      } finally {
+        if (!cancelled) setLcsLoaded(true);
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [supervisorId]);
+
+  // The ONE entities request: the selected Linkage Champion (userId = the LC, never a participant), limit 500, so a
+  // single response carries every participant with userDetails (province, site, pathway). It runs only when an LC is
+  // selected and some of its participants have no details yet: not on paging, filtering or opening the section, and
+  // not after a reassignment unless the selected LC received participants it hasn't read yet.
+  selectedLcRef.current = selectedLcId;
+  useEffect(() => {
+    if (!lcsLoaded || !selectedLcId) {
+      setExtraScope(null);
+      return;
+    }
+    const lc = lcs.find((l) => l.id === selectedLcId);
+    if (lc && lc.participants.every((p) => detailsRef.current[p.userId])) return;
+    const sig = `${selectedLcId}|${lc ? lc.participants.map((p) => p.userId).join(',') : 'unlisted'}`;
+    if (detailsSigRef.current === sig) return;
+    detailsSigRef.current = sig;
+    // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+    const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+    fetchLcParticipants(programId, selectedLcId)
+      .then((rows) => {
+        rows.forEach((r: any) => {
+          const id = String(r.userId || r.userDetails?.id || '');
+          if (id) detailsRef.current[id] = r.userDetails || {};
+        });
+        setDetailsVersion((v) => v + 1);
+        // The selected LC isn't in the (capped) loaded LC list: its response also supplies the rows
+        if (!lc && selectedLcRef.current === selectedLcId) {
+          setExtraScope({
+            lc: { id: selectedLcId, name: lcNamesRef.current.get(selectedLcId) || '', site: '', province: '', count: rows.length, participants: [] },
+            rows,
+          });
+        }
+      })
+      .catch((error) => console.warn(`Could not load participants mapped to LC ${selectedLcId}`, error));
+  }, [lcsLoaded, selectedLcId, lcs]);
+
+  // LC(s) in scope with their participants, built from the bulk LC data (no per-LC requests)
+  const scopeData = useMemo(() => {
+    const toRow = (p: { userId: string; name: string }) => ({
+      userId: p.userId,
+      name: p.name,
+      userDetails: detailsRef.current[p.userId],
+    });
+    if (selectedLcId) {
+      const lc = lcs.find((l) => l.id === selectedLcId);
+      if (lc) return [{ lc, rows: lc.participants.map(toRow) }];
+      return extraScope && extraScope.lc.id === selectedLcId ? [extraScope] : [];
+    }
+    return lcs.filter((l) => l.participants.length > 0).map((l) => ({ lc: l, rows: l.participants.map(toRow) }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lcs, selectedLcId, extraScope, detailsVersion]);
+
+  // Participants of the LC(s) in scope. Province, site and search are applied on those rows, so the table always
+  // matches the filters.
+  useEffect(() => {
+    if (!lcsLoaded) return;
+    const all: any[] = [];
+    const seen = new Set<string>();
+    scopeData.forEach(({ lc, rows }) =>
+      rows.forEach((r: any) => {
+        const id = String(r.userId || r.userDetails?.id || '');
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        const d = r.userDetails || {};
+        all.push({
+          id,
+          value: id,
+          name: d.name || r.name || d.email || '',
+          currentLc: lc.name,
+          currentLcId: lc.id,
+          pathway: d.pathway?.label || d.pathway || r.pathway?.label || r.pathway || '',
+          province: d.province?.label || '',
+          lcProvince: lc.province,
+          lcSite: lc.site,
+          site: d.site?.label || d.district?.label || d.local_municipality?.label || '',
+        });
+      })
+    );
+
+    // Province/site filter values are ids; rows carry labels, so compare via the option labels
+    const norm = (v: any) => String(v ?? '').trim().toLowerCase();
+    const labelOf = (filter: any, value: any) =>
+      value && !String(value).startsWith('all-')
+        ? norm(filter?.data?.find((o: any) => o.value === value)?.label)
+        : '';
+    const provinceLabel = labelOf(provinceSiteFilters[0], filterByProvince);
+    const siteLabel = labelOf(provinceSiteFilters[1], site);
+    const q = norm(search);
+
+    const rows = all.filter(
+      (p) =>
+        (!provinceLabel || norm(p.province || p.lcProvince) === provinceLabel) &&
+        (!siteLabel || norm(p.site || p.lcSite) === siteLabel) &&
+        (!q || norm(p.name).includes(q))
+    );
+    setTotal(rows.length);
+    setParticipants(rows);
+  }, [lcsLoaded, scopeData, filterByProvince, site, search, provinceSiteFilters]);
+
+  // Back to page 1 whenever the filtered result set changes
+  useEffect(() => {
+    setPage(1);
+  }, [selectedLcId, filterByProvince, site, search]);
+
+  // Keep the page valid when the total shrinks (e.g. after a reassignment) instead of showing an empty page
+  useEffect(() => {
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    setPage((p) => (p > totalPages ? totalPages : p));
+  }, [total, pageSize]);
+
+  const showToast = (title: string, action: 'success' | 'error' | 'warning') =>
+    toast.show({
+      placement: 'top right',
+      render: ({ id }) => (
+        <Toast nativeID={`toast-${id}`} action={action} variant="outline" bg="$white" hardShadow="5" borderColor="$gray300">
+          <ToastTitle color="$textPrimary" fontSize="$sm" fontWeight="$bold">
+            {title}
+          </ToastTitle>
+        </Toast>
+      ),
+    });
+
+  // Moves the participants (grouped by their current LC, the API takes one source LC per call), then refreshes
+  const handleReassign = async ({
+    participants: toMove,
+    targetLcId,
+    reason,
+  }: {
+    participants: ReassignParticipant[];
+    targetLcId: string;
+    reason: string;
+  }): Promise<boolean> => {
+    // Participants already with the target LC are not sent; everyone else goes in ONE request (one batch)
+    const movable = toMove.filter((p) => p.currentLcId && p.currentLcId !== targetLcId);
+    let succeeded = 0;
+    const skipped = toMove.length - movable.length;
+    let failed = skipped;
+    const reasons = new Set<string>();
+    if (skipped) reasons.add(t('admin.assignUsers.participantReassign.reassignResult.alreadyAssigned'));
+    const movedIds = new Set<string>();
+    if (movable.length) {
+      try {
+        const res = await reassignParticipants({
+          targetLcId,
+          reason,
+          participants: movable.map((p) => ({ participantId: p.id, sourceLcId: p.currentLcId as string })),
+        });
+        succeeded += res.succeeded;
+        failed += res.failed;
+        res.participants.forEach((p: { participantId: string; status: string; error?: string | null }) => {
+          if (p.status === 'SUCCESS') movedIds.add(String(p.participantId));
+          else if (p.error) reasons.add(p.error);
+        });
+      } catch (error: any) {
+        const res = error?.data?.result ?? error?.data;
+        failed += typeof res?.failed === 'number' ? res.failed : movable.length;
+        succeeded += typeof res?.succeeded === 'number' ? res.succeeded : 0;
+        (res?.participants || []).forEach((p: { error?: string }) => p.error && reasons.add(p.error));
+        if (!res?.participants?.length && (error?.message || error?.data?.message)) reasons.add(error?.data?.message || error.message);
+        console.error('Participant reassignment failed:', error?.message || error);
+      }
+    }
+
+    const base = 'admin.assignUsers.participantReassign.reassignResult';
+    if (succeeded > 0) {
+      // Re-read the LCs (counts + who is mapped to whom) with the same bulk call used on open; the table derives from it
+      try {
+        // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+        const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+        setLcs(await refreshLinkageChampions(programId, supervisorId));
+        setReloadKey((k) => k + 1); // Step 2 re-reads the (now fresh) shared LC list
+      } catch (error) {
+        console.error('Could not refresh linkage champions after reassignment:', error);
+      }
+      setSelected((prev) => {
+        const next = new Set(prev);
+        movedIds.forEach((id) => next.delete(id));
+        return next;
+      });
+    }
+    if (failed === 0) {
+      showToast(t(`${base}.success`).replace('{{count}}', String(succeeded)), 'success');
+    } else if (succeeded > 0) {
+      showToast(
+        t(`${base}.partial`).replace('{{succeeded}}', String(succeeded)).replace('{{failed}}', String(failed)),
+        'warning'
+      );
+    } else {
+      // Say why nothing moved (e.g. already with the destination LC) instead of a generic error
+      const reason = [...reasons].join('; ');
+      showToast(reason ? t(`${base}.failedReason`).replace('{{reason}}', reason) : t(`${base}.failed`), 'error');
+    }
+    return failed === 0;
+  };
+
+  const pageRows = useMemo(
+    () => participants.slice((page - 1) * pageSize, page * pageSize),
+    [participants, page, pageSize]
+  );
+  const allOnPageSelected = pageRows.length > 0 && pageRows.every((p) => selected.has(p.value));
+
+  const toggle = (ids: string[], checked: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
+      return next;
+    });
+
+  // Row click toggles the participant; the checkbox and the Reassign button flag their own press so the same click
+  // never also reaches the row handler (the flag is cleared right after the click has finished bubbling)
+  const innerPressRef = useRef(false);
+  const markInnerPress = () => {
+    innerPressRef.current = true;
+    setTimeout(() => {
+      innerPressRef.current = false;
+    }, 0);
+  };
+  const handleRowClick = (item: any) => {
+    if (innerPressRef.current) return;
+    toggle([item.value], !selected.has(item.value));
+  };
+
+  // The Pressable owns the click and the Checkbox only draws the state from `checked`, so a click on the checkbox
+  // changes the selection exactly once (the Checkbox's own change event used to fire after the row handler and
+  // flip the state back, leaving the box unchecked)
+  const renderCheckbox = (value: string, checked: boolean, onChange: (c: boolean) => void) => (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      onPress={() => {
+        markInnerPress();
+        onChange(!checked);
+      }}
+    >
+      <Checkbox value={value} isChecked={checked} pointerEvents="none">
+        <CheckboxIndicator borderWidth={1} borderColor="$textForeground">
+          <CheckboxIcon as={CheckIcon} color="$modalBackground" />
+        </CheckboxIndicator>
+      </Checkbox>
+    </Pressable>
+  );
+
+  // Shared column layout so the custom header row lines up with the table rows
+  const columnLayout = {
+    select: { width: 32 },
+    participant: { flex: 2 },
+    currentLc: { flex: 2 },
+    siteProvince: { flex: 2 },
+    pathway: { flex: 1.5 },
+    action: { width: 120 },
+  } as const;
+
+  const columns: ColumnDef<any>[] = useMemo(
+    () => [
+      {
+        key: 'select',
+        label: '',
+        ...columnLayout.select,
+        render: (item: any) =>
+          renderCheckbox(item.value, selected.has(item.value), (c) => toggle([item.value], c)),
+      },
+      {
+        key: 'participant',
+        label: 'admin.assignUsers.participantReassign.participant',
+        align: 'left',
+        ...columnLayout.participant,
+        render: (item: any) => (
+          <HStack {...(styles.avatarHStack as ViewProps)}>
+            <Box {...(styles.avatarBgStyles as ViewProps)}>
+              <Text {...(styles.avatarFallbackTextStyles as TextProps)}>{getInitials(item.name)}</Text>
+            </Box>
+            <VStack space="xs">
+              <Text {...(styles.tableRowNameText as TextProps)}>{item.name}</Text>
+              <Text {...(styles.tableRowIdText as TextProps)}>
+                PAR-{String(item.id).padStart(3, '0')}
+              </Text>
+            </VStack>
+          </HStack>
+        ),
+      },
+      {
+        key: 'currentLc',
+        label: 'admin.assignUsers.participantReassign.currentLC',
+        align: 'left',
+        ...columnLayout.currentLc,
+        render: (item: any) => (
+          <HStack {...(styles.locationHStack as ViewProps)}>
+            <LucideIcon name="UserCheck" size={14} color={theme.tokens.colors.primary500} />
+            <Text {...(styles.tableRowNameText as TextProps)}>{item.currentLc || '-'}</Text>
+          </HStack>
+        ),
+      },
+      {
+        key: 'siteProvince',
+        label: 'admin.assignUsers.participantReassign.siteAndProvince',
+        align: 'left',
+        ...columnLayout.siteProvince,
+        render: (item: any) => (
+          <Text {...(styles.tableRowDataText as TextProps)}>
+            {[item.site, item.province].filter(Boolean).join(' • ') || '-'}
+          </Text>
+        ),
+      },
+      {
+        key: 'pathway',
+        label: 'admin.assignUsers.participantReassign.pathway',
+        align: 'left',
+        ...columnLayout.pathway,
+        render: (item: any) =>
+          item.pathway ? (
+            <Badge variant="outline" bg="$backgroundLight100" borderColor="$backgroundLight100" borderRadius="$md">
+              <BadgeText color="$textForeground" fontSize="$xs" textTransform="none">
+                {item.pathway}
+              </BadgeText>
+            </Badge>
+          ) : (
+            <Text {...(styles.tableRowDataText as TextProps)}>-</Text>
+          ),
+      },
+      {
+        key: 'action',
+        label: 'admin.assignUsers.participantReassign.quickAction',
+        align: 'right',
+        ...columnLayout.action,
+        render: (item: any) => (
+          <Button
+            size="xs"
+            variant="outline"
+            action="secondary"
+            h={32}
+            px="$3"
+            borderRadius="$md"
+            borderWidth={1}
+            borderColor="$borderLight200"
+            bg="$white"
+            $hover-bg="$backgroundLight50"
+            $hover-borderColor={theme.tokens.colors.primary500}
+            onPress={() => {
+              markInnerPress();
+              setReassignTarget(item);
+            }}
+          >
+            <LucideIcon name="ArrowLeftRight" size={14} color={theme.tokens.colors.primary500} />
+            <ButtonText ml="$1.5" size="sm" fontWeight="$normal" color="$textForeground" $hover-color={theme.tokens.colors.primary500}>{t('admin.assignUsers.participantReassign.reassign')}</ButtonText>
+          </Button>
+        ),
+      },
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selected, t]
+  );
+
+  const headerCells: Array<{ key: string; label?: string; align?: 'right'; checkbox?: boolean }> = [
+    { key: 'select', checkbox: true },
+    { key: 'participant', label: 'admin.assignUsers.participantReassign.participant' },
+    { key: 'currentLc', label: 'admin.assignUsers.participantReassign.currentLC' },
+    { key: 'siteProvince', label: 'admin.assignUsers.participantReassign.siteAndProvince' },
+    { key: 'pathway', label: 'admin.assignUsers.participantReassign.pathway' },
+    { key: 'action', label: 'admin.assignUsers.participantReassign.quickAction', align: 'right' },
+  ];
+
+  return (
+    <>
+    <Card {...(CardStyles.coverCardStyles as ViewProps)} borderWidth={1} borderColor="$borderLight200">
+      <Heading {...(CardStyles.headingStyles as any)}>{t('admin.assignUsers.participantReassign.step1Title')}</Heading>
+      <Text {...(CardStyles.descriptionTextStyles as TextProps)}>
+        {t('admin.assignUsers.participantReassign.step1Description')}
+      </Text>
+
+      <FilterButton
+        data={filterOptions}
+        showClearButton={false}
+        hideTitleHeader
+        showLabels
+        searchAtEnd
+        _container={{ bg: '$backgroundLight50', borderRadius: '$xl', p: '$4' }}
+        _input={{ bg: '$white' }}
+        onFilterChange={setFilterValues}
+      />
+
+      <HStack justifyContent="space-between" alignItems="center" mt="$5" mb="$3">
+        <Text {...(styles.tableSubtitleText as TextProps)} fontSize="$sm">
+          {t('admin.assignUsers.participantReassign.showingAssigned').replace('{{count}}', String(pageRows.length))}
+        </Text>
+        {selected.size > 0 && (
+          <Pressable onPress={() => setSelected(new Set())}>
+            <Text fontSize="$sm" color="$textLight500" $hover-color="$textForeground">
+              {t('admin.assignUsers.participantReassign.clearSelection').replace('{{count}}', String(selected.size))}
+            </Text>
+          </Pressable>
+        )}
+      </HStack>
+
+      <Box borderWidth={1} borderColor="$borderLight300" borderRadius="$2xl" overflow="hidden">
+        <HStack {...tableStyles.tableHeader} minWidth={800}>
+          {headerCells.map((cell) => (
+            <Box
+              key={cell.key}
+              {...(columnLayout as any)[cell.key]}
+              alignItems={cell.align === 'right' ? 'flex-end' : 'flex-start'}
+            >
+              {cell.checkbox ? (
+                renderCheckbox('all', allOnPageSelected, (c) =>
+                  toggle(pageRows.map((p) => p.value), c)
+                )
+              ) : (
+                <Text {...TYPOGRAPHY.label} color="$textForeground">
+                  {t(cell.label as string)}
+                </Text>
+              )}
+            </Box>
+          ))}
+        </HStack>
+        <DataTable
+          data={pageRows}
+          columns={columns}
+          showHeader={false}
+          _css={{ _table: { borderWidth: 0, borderRadius: 0 } }}
+          getRowKey={(item: any) => item.value}
+          onRowClick={handleRowClick}
+          isLoading={!lcsLoaded}
+          emptyMessage="common.noDataFound"
+          responsive={false}
+          minWidth={800}
+        />
+        {/* Same shared pagination controls, rendered here so only this screen gets 10px side padding */}
+        <Box px={10}>
+          <PaginationControls
+            currentPage={page}
+            totalPages={Math.max(1, Math.ceil(total / pageSize))}
+            pageSize={pageSize}
+            totalItems={total}
+            startIndex={(page - 1) * pageSize}
+            endIndex={Math.min(page * pageSize, total)}
+            onPageChange={setPage}
+            onPageSizeChange={(size: number) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            config={{
+              enabled: true,
+              pageSize,
+              maxPageNumbers: 5,
+              showPageSizeSelector: true,
+              pageSizeOptions: [5, 10, 25, 50],
+            }}
+          />
+        </Box>
+      </Box>
+    </Card>
+    <DestinationPolicy
+      selectedCount={selected.size}
+      initialProvince={filterByProvince}
+      initialSite={site}
+      refreshKey={reloadKey}
+      onProceed={({ targetLcId, targetLcName, reason }) =>
+        setBulkTarget({
+          id: targetLcId,
+          name: targetLcName,
+          reason,
+          participants: participants.filter((p) => selected.has(p.value)),
+        })
+      }
+    />
+    <ReassignParticipantModal
+      participant={reassignTarget}
+      bulk={bulkTarget}
+      fetchLCs={fetchLCs}
+      onConfirm={handleReassign}
+      onClose={() => {
+        setReassignTarget(null);
+        setBulkTarget(null);
+      }}
+    />
+    </>
+  );
+};
+
+export default ParticipantReassign;

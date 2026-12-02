@@ -23,10 +23,10 @@ declare const process: {
  * @returns A promise resolving to the supervisors response from the API
  */
 export const getSupervisorsByProvince = async (
-  params?: { provinceId?: string; page?: number; limit?: number, search?:string }
+  params?: { provinceId?: string; siteId?: string; page?: number; limit?: number, search?:string }
 ): Promise<UserSearchResponse> => {
   try {
-    const { provinceId, page = 1, limit = 100, search = "" } = params || {};
+    const { provinceId, siteId, page = 1, limit = 100, search = "" } = params || {};
     
     // Build query string
     const queryParams = new URLSearchParams({
@@ -45,6 +45,10 @@ export const getSupervisorsByProvince = async (
       requestBody.meta = {
         province: provinceId,
     };
+    }
+    // Optional site filter (same meta.site the users list API accepts)
+    if (siteId && !String(siteId).startsWith('all-')) {
+      requestBody.meta = { ...(requestBody.meta || {}), site: siteId };
     }
     
     // POST request to fetch supervisors
@@ -423,4 +427,58 @@ export const getMappedParticipantsForLC = async (params: {
     // Error is already handled by axios interceptor
     throw error;
   }
+};
+
+export interface ReassignParticipantsResult {
+  batchId: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  participants: Array<{ participantId: string; status: 'SUCCESS' | 'FAILED'; error?: string | null }>;
+}
+
+/**
+ * Reassign participants from one Linkage Champion to another. The utility service publishes a Kafka event and a
+ * consumer does the move; the API normally answers with the final result (it waits for the consumer; on 202 the
+ * participants still processing are reported as not moved).
+ * Resolves with the per-participant result. When every participant fails the API answers 409 and the
+ * same result is on the thrown error's `data`.
+ */
+export const reassignParticipants = async (payload: {
+  targetLcId: string;
+  participants: Array<{ participantId: string; sourceLcId: string }>;
+  reason?: string;
+}): Promise<ReassignParticipantsResult> => {
+  // One request = one batch. The source LC goes at the top level when every participant shares it, otherwise each
+  // participant carries its own.
+  const sources = new Set(payload.participants.map((p) => p.sourceLcId));
+  const common = sources.size === 1 ? [...sources][0] : undefined;
+  const response = await api.post<{ result: ReassignParticipantsResult & { status?: string } }>(
+    API_ENDPOINTS.REASSIGN_PARTICIPANTS,
+    {
+      ...(common ? { sourceLcId: common } : {}),
+      targetLcId: payload.targetLcId,
+      reason: payload.reason,
+      participants: payload.participants.map((p) => (common ? { participantId: p.participantId } : p)),
+    },
+  );
+  const result = response.data.result;
+  if (result.status !== 'processing') return result;
+
+  // Still queued when the API answered (202): the rows not finished yet are reported as not moved
+  const participants = result.participants.map((r: any) => ({
+    participantId: String(r.participantId),
+    status: r.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
+    error: r.status === 'INITIATED' ? 'Reassignment is still processing' : r.error,
+  })) as ReassignParticipantsResult['participants'];
+  const succeeded = participants.filter((p) => p.status === 'SUCCESS').length;
+  const summary = {
+    batchId: result.batchId,
+    total: participants.length,
+    succeeded,
+    failed: participants.length - succeeded,
+    participants,
+  };
+  if (!succeeded) throw Object.assign(new Error('REASSIGNMENT_FAILED'), { data: { result: summary } });
+  return summary;
 };
