@@ -8,6 +8,8 @@ export const REPORT_MANAGER_ROLES: readonly string[] = ['report_manager'] as con
 export const LC_ROLES: readonly string[] = ['session_manager','org_admin'] as const;
 export const MENTOR_ROLES: readonly string[] = ['mentor'] as const;
 export const PARTICIPANT_ROLES: readonly string[] = ['user'] as const;
+// Role titles that get Organisation / Position / Employee ID fields in Create/Edit User
+export const ORG_DETAIL_ROLES: readonly string[] = ['supervisor', 'org_admin', 'tenant_admin', 'admin', 'mentor', 'report_manager'] as const;
 
 export const ROLE_NAMES = {
   ADMIN: 'admin',
