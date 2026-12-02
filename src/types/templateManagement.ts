@@ -76,6 +76,10 @@ export interface PillarProjectTemplate {
   title: string;
   /** Used by more than one pathway, so a new task shows up in all of them */
   isShared: boolean;
+  /** Task _ids not shown on screen (deleted tasks, sub-tasks); kept after the shown tasks when the order is saved */
+  otherTaskIds: string[];
+  /** externalIds of the deleted tasks; kept at the end of taskSequence when the order is saved */
+  otherTaskSequence: string[];
 }
 
 /** '' = plain task; the others make the task schedulable in the LC's IDP */

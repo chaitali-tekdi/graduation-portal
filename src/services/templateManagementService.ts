@@ -4,6 +4,7 @@ import offlineStorage from './offlineStorage';
 import { STORAGE_KEYS } from '@constants/STORAGE_KEYS';
 import {
   CategoryUpdate,
+  PillarProjectTemplate,
   TaskCreate,
   TaskUpdate,
   Template,
@@ -155,10 +156,10 @@ export const getIdpTemplates = async (): Promise<Template[]> => {
     return { pathway, pillars };
   });
 
+  // The list API already returns tasks in the template's taskSequence order, which the reorder saves
   const toTasks = (projectTemplate: any): TemplateTask[] =>
     asArray(projectTemplate.tasks)
-      .filter((task: any) => !isRemoved(task))
-      .sort(bySequence)
+      .filter((task: any) => task && !isRemoved(task))
       .map((task: any) => ({
         taskId: task._id,
         id: task.externalId || task._id,
@@ -181,11 +182,20 @@ export const getIdpTemplates = async (): Promise<Template[]> => {
         status: toStatus(pillar.status),
         subCategories: toSubCategories(String(pillar._id)),
         sessionCategory: toSessionCategory(pillar.externalId),
-        projectTemplates: pillarTemplates.map(template => ({
-          id: template._id,
-          title: template.title || '',
-          isShared: (pathwaysByTemplate.get(template._id)?.size || 0) > 1,
-        })),
+        projectTemplates: pillarTemplates.map(template => {
+          const rawTasks = asArray(template.tasks).filter(Boolean);
+          const removed = rawTasks.filter(isRemoved);
+          return {
+            id: template._id,
+            title: template.title || '',
+            isShared: (pathwaysByTemplate.get(template._id)?.size || 0) > 1,
+            otherTaskIds: [
+              ...removed.map((task: any) => task._id),
+              ...rawTasks.flatMap((task: any) => asArray(task.children).map((child: any) => child?._id)),
+            ].filter(Boolean),
+            otherTaskSequence: removed.map((task: any) => task.externalId).filter(Boolean),
+          };
+        }),
         tasks: pillarTemplates.flatMap(toTasks),
       })),
       created: pathway.createdAt ? pathway : latestBy(templates, 'createdAt', false),
@@ -224,9 +234,15 @@ export const updateIdpTask = async (taskId: string, data: TaskUpdate) => {
   return response.data;
 };
 
-/** Admin: save a new task order for a project template. Applies to new IDPs only. */
-export const reorderIdpTasks = async (templateId: string, taskIds: string[]) => {
-  const response = await api.post(API_ENDPOINTS.IDP_TEMPLATE_REORDER_TASKS(templateId), { taskIds });
+/**
+ * Admin: save a new task order for a project template (saved by the existing template update API).
+ * New IDPs follow taskSequence. Applies to new IDPs only.
+ */
+export const reorderIdpTasks = async (projectTemplate: PillarProjectTemplate, orderedTasks: TemplateTask[]) => {
+  const response = await api.post(API_ENDPOINTS.IDP_TEMPLATE_REORDER_TASKS(projectTemplate.id), {
+    tasks: [...orderedTasks.map(task => task.taskId), ...projectTemplate.otherTaskIds],
+    taskSequence: [...orderedTasks.map(task => task.id), ...projectTemplate.otherTaskSequence],
+  });
   return response.data;
 };
 

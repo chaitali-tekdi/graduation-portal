@@ -5,7 +5,7 @@ import { Box, Button, HStack, Pressable, Text, VStack, LucideIcon, Spinner, useA
 import { useLanguage } from '@contexts/LanguageContext';
 import { usePlatform } from '@utils/platform';
 import { theme } from '@config/theme';
-import { TaskCreate, TemplatePillar, TemplateSubCategory, TemplateTask } from '@app-types/templateManagement';
+import { PillarProjectTemplate, TaskCreate, TemplatePillar, TemplateSubCategory, TemplateTask } from '@app-types/templateManagement';
 import {
   createIdpTask,
   reorderIdpTasks,
@@ -120,7 +120,7 @@ const PillarTasksTable: React.FC<{
   isMobile: boolean;
   onEditTask: (task: TemplateTask) => void;
   /** Saves the new order of one project template's tasks; returns false when it failed */
-  onReorder: (templateId: string, taskIds: string[]) => Promise<boolean>;
+  onReorder: (projectTemplate: PillarProjectTemplate, orderedTasks: TemplateTask[]) => Promise<boolean>;
   onCrossTemplateMove: () => void;
 }> = ({ pillar, isMobile, onEditTask, onReorder, onCrossTemplateMove }) => {
   const { t } = useLanguage();
@@ -160,10 +160,13 @@ const PillarTasksTable: React.FC<{
     next.splice(toIndex, 0, moved);
     setTasks(next);
 
-    const templateTaskIds = next
-      .filter(task => task.projectTemplateId === moved.projectTemplateId)
-      .map(task => task.taskId);
-    const saved = await onReorder(moved.projectTemplateId, templateTaskIds);
+    const projectTemplate = pillar.projectTemplates.find(template => template.id === moved.projectTemplateId);
+    if (!projectTemplate) {
+      setTasks(previous);
+      return;
+    }
+    const templateTasks = next.filter(task => task.projectTemplateId === moved.projectTemplateId);
+    const saved = await onReorder(projectTemplate, templateTasks);
     if (!saved) setTasks(previous);
   };
 
@@ -281,9 +284,9 @@ const TemplateDetailScreen = () => {
   };
 
   // Sends only the fields that changed; reloads so the list and detail show the saved values
-  const handleReorder = async (projectTemplateId: string, taskIds: string[]) => {
+  const handleReorder = async (projectTemplate: PillarProjectTemplate, orderedTasks: TemplateTask[]) => {
     try {
-      await reorderIdpTasks(projectTemplateId, taskIds);
+      await reorderIdpTasks(projectTemplate, orderedTasks);
       showAlert('success', t('admin.templates.detail.orderSaved'));
       reload();
       return true;
