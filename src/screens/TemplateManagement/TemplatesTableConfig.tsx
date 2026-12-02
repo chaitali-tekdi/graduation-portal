@@ -5,8 +5,7 @@ import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
 import { LucideIcon, Menu } from '@ui';
 import { useLanguage } from '@contexts/LanguageContext';
 import { theme } from '@config/theme';
-// import { Template } from '@constants/TEMPLATE_MANAGEMENT_MOCK_DATA';
-import { Template } from '@app-types/templateManagement';
+import { Template } from '@constants/TEMPLATE_MANAGEMENT_MOCK_DATA';
 import { styles as dataTableStyles } from '@components/DataTable/Styles';
 import { MenuItemData } from '@components/ui/Menu';
 import { templateManagementStyles as styles } from './Styles';
@@ -14,8 +13,7 @@ import { templateManagementStyles as styles } from './Styles';
 /**
  * Status Badge Component
  */
-export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
-  const { t } = useLanguage();
+const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
   const isActive = status === 'Active';
 
   return (
@@ -27,16 +25,11 @@ export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
         {...TYPOGRAPHY.bodySmall}
         {...styles.statusBadgeText}
       >
-        {/* {status} */}
-        {t(isActive ? 'admin.templates.statusActive' : 'admin.templates.statusInactive')}
+        {status}
       </Text>
     </HStack>
   );
 };
-
-export interface TemplateActionHandlers {
-  onView: (template: Template) => void;
-}
 
 /**
  * Custom trigger for actions menu
@@ -54,12 +47,28 @@ const getCustomTrigger = (triggerProps: any) => (
 /**
  * Get Template Menu Items
  */
-const TEMPLATE_MENU_ITEMS: MenuItemData[] = [
+const getTemplateMenuItems = (t: (key: string) => string): MenuItemData[] => [
   {
     key: 'view',
     label: 'admin.templates.actionMenu.view',
-    textValue: 'View',
+    textValue: 'View (Read-Only)',
     iconName: 'Eye',
+    iconColor: theme.tokens.colors.textMutedForeground,
+    iconSizeValue: 16,
+  },
+  {
+    key: 'deactivate',
+    label: 'admin.templates.actionMenu.deactivate',
+    textValue: 'Deactivate',
+    iconName: 'XCircle',
+    iconColor: theme.tokens.colors.textMutedForeground,
+    iconSizeValue: 16,
+  },
+  {
+    key: 'export',
+    label: 'admin.templates.actionMenu.export',
+    textValue: 'Export as CSV',
+    iconName: 'Download',
     iconColor: theme.tokens.colors.textMutedForeground,
     iconSizeValue: 16,
   },
@@ -68,17 +77,29 @@ const TEMPLATE_MENU_ITEMS: MenuItemData[] = [
 /**
  * Actions Column Component
  */
-const ActionsColumn: React.FC<{ template: Template; handlers: TemplateActionHandlers }> = ({
-  template,
-  handlers,
-}) => {
+const ActionsColumn: React.FC<{ template: Template }> = ({ template }) => {
+  const { t } = useLanguage();
+
   const handleMenuSelect = (key: string) => {
-    if (key === 'view') {
-      handlers.onView(template);
+    switch (key) {
+      case 'view':
+        console.log('View template:', template.id);
+        // TODO: Navigate to template view (read-only)
+        break;
+      case 'deactivate':
+        console.log('Deactivate template:', template.id);
+        // TODO: Implement deactivate logic
+        break;
+      case 'export':
+        console.log('Export template:', template.id);
+        // TODO: Implement export logic
+        break;
+      default:
+        console.log('Action:', key, 'for template:', template.id);
     }
   };
 
-  const menuItems = TEMPLATE_MENU_ITEMS;
+  const menuItems = getTemplateMenuItems(t);
 
   return (
     <Menu
@@ -94,13 +115,20 @@ const ActionsColumn: React.FC<{ template: Template; handlers: TemplateActionHand
 /**
  * Template Name Cell Component
  */
-const TemplateNameCell: React.FC<{ template: Template }> = ({ template }) => (
-  <VStack space="xs">
-    <Text {...TYPOGRAPHY.paragraph} {...styles.templateNameText}>
-      {template.templateName}
-    </Text>
-  </VStack>
-);
+const TemplateNameCell: React.FC<{ template: Template }> = ({ template }) => {
+  const { t } = useLanguage();
+  
+  return (
+    <VStack space="xs">
+      <Text {...TYPOGRAPHY.paragraph} {...styles.templateNameText}>
+        {template.templateName}
+      </Text>
+      <Text {...TYPOGRAPHY.bodySmall} {...styles.uploadedViaText}>
+        {t('admin.templates.uploadedViaCsv')}
+      </Text>
+    </VStack>
+  );
+};
 
 /**
  * Tasks Cell Component
@@ -118,7 +146,7 @@ const TasksCell: React.FC<{ template: Template }> = ({ template }) => {
 /**
  * All possible columns for Templates Table
  */
-export const getTemplatesColumns = (handlers: TemplateActionHandlers): ColumnDef<Template>[] => [
+export const getTemplatesColumns = (): ColumnDef<Template>[] => [
   {
     key: 'templateName',
     label: 'admin.templates.templateName',
@@ -145,8 +173,7 @@ export const getTemplatesColumns = (handlers: TemplateActionHandlers): ColumnDef
     flex: 1.2,
     render: (template) => (
       <Text {...TYPOGRAPHY.paragraph} {...styles.creatorText}>
-        {/* {template.creator} */}
-        {template.creator || '—'}
+        {template.creator}
       </Text>
     ),
     mobileConfig: {
@@ -170,8 +197,7 @@ export const getTemplatesColumns = (handlers: TemplateActionHandlers): ColumnDef
     flex: 1.2,
     render: (template) => (
       <Text {...TYPOGRAPHY.paragraph} {...styles.createdDateText}>
-        {/* {template.createdDate} */}
-        {template.createdDate || '—'}
+        {template.createdDate}
       </Text>
     ),
     mobileConfig: {
@@ -183,7 +209,7 @@ export const getTemplatesColumns = (handlers: TemplateActionHandlers): ColumnDef
     key: 'actions',
     label: 'admin.templates.actions',
     flex: 0.8,
-    render: (template) => <ActionsColumn template={template} handlers={handlers} />,
+    render: (template) => <ActionsColumn template={template} />,
     mobileConfig: {
       fullWidthRank: 1,
       showLabel: false,
