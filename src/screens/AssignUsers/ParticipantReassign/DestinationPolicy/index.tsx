@@ -6,8 +6,8 @@ import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
-import { loadLinkageChampions } from '../lcData';
-import { getSupervisorsByProvince, getMappedLCsForSupervisor } from '../../../../services/assignUsersService';
+import { loadLinkageChampions, formatLcLabel } from '../lcData';
+import { getSupervisorsByProvince, getMappedLCsForSupervisor, getParticipants } from '../../../../services/assignUsersService';
 import { REASSIGNMENT_REASONS, DEFAULT_REASON } from './constants';
 import { DestinationPolicyStyles as styles } from './Styles';
 
@@ -20,10 +20,12 @@ type Props = {
   /** Province/Site chosen in Step 1 (ids); pre-populate Step 2, which can then change them independently */
   initialProvince?: string;
   initialSite?: string;
+  /** Bump to re-read the (already refreshed) LC data after a reassignment. */
+  refreshKey?: number;
   onProceed?: (data: { targetLcId: string; targetLcName: string; reason: string }) => void;
 };
 
-const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProceed }: Props) => {
+const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refreshKey, onProceed }: Props) => {
   const { t } = useLanguage();
   const { user } = useAuth();
   const isSupervisor = useIsSupervisor();
@@ -41,7 +43,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProc
   // LC ids mapped to the chosen supervisor (null = no supervisor filter)
   const [supervisorLcIds, setSupervisorLcIds] = useState<Set<string> | null>(null);
   // supervisorId -> mapped LC ids (same API Assign Users uses); each supervisor is fetched at most once
-  const supLcCache = useRef(new Map<string, Promise<Set<string>>>());
+  const supLcCache = useRef(new Map<string, Promise<{ ids: Set<string>; activeCoaches: number }>>());
   const [lcs, setLcs] = useState<Array<{ id: string; name: string; site: string; province: string; count: number }>>([]);
 
   // All eligible Linkage Champions (not limited to the LC chosen in Step 1)
@@ -63,22 +65,70 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProc
     return () => {
       cancelled = true;
     };
-  }, [supervisorId]);
+  }, [supervisorId, refreshKey]);
+
+  type SupCoaches = { ids: Set<string>; activeCoaches: number };
+  const toSupCoaches = (rows: any[]): SupCoaches => ({
+    // Only real coach entries count as assigned (an entry without a userId is not a coach)
+    ids: new Set<string>(rows.map((lc: any) => String(lc.userId || '')).filter(Boolean)),
+    // Coaches (LCs) mapped to the supervisor that are not inactive
+    activeCoaches: rows.filter((lc: any) => String(lc.status || 'ACTIVE') !== 'INACTIVE').length,
+  });
+
+  // Single-supervisor lookup (fallback only): one programUsers/entities request
+  const fetchOneSupervisor = (supId: string): Promise<SupCoaches> => {
+    // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+    const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+    return getMappedLCsForSupervisor({ userId: supId, programId, type: 'org_admin', page: 1, limit: 500 }).then((res) =>
+      toSupCoaches(res.result?.data || [])
+    );
+  };
 
   const getSupervisorLcIds = useCallback((supId: string) => {
     let p = supLcCache.current.get(supId);
     if (!p) {
-      // @ts-ignore - injected by webpack DefinePlugin / available in React Native
-      const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
-      p = getMappedLCsForSupervisor({ userId: supId, programId, type: 'org_admin', page: 1, limit: 500 })
-        .then((res) => new Set<string>((res.result?.data || []).map((lc: any) => String(lc.userId || ''))))
-        .catch((e) => {
-          supLcCache.current.delete(supId);
-          throw e;
-        });
+      p = fetchOneSupervisor(supId).catch((e) => {
+        supLcCache.current.delete(supId);
+        throw e;
+      });
       supLcCache.current.set(supId, p);
     }
     return p;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Resolve ALL supervisors of a list with ONE batched program-users request (userIds in the body) instead of one
+  // programUsers/entities request per supervisor. The cache entries are registered synchronously, so concurrent
+  // fetches share the same request. A supervisor the batch does not return keeps the single-supervisor lookup.
+  const prefetchSupervisorCoaches = useCallback((supIds: string[]) => {
+    const missing = Array.from(new Set(supIds.filter((id) => id && !supLcCache.current.has(id))));
+    if (!missing.length) return;
+    // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+    const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+    const batch = getParticipants(programId, {
+      excludeMapped: false,
+      limit: Math.max(missing.length, 100),
+      userIds: missing,
+      searchType: 'tenant_admin,org_admin',
+    })
+      .then((res) => res.result?.data || [])
+      .catch(() => null as any[] | null);
+    missing.forEach((id) => {
+      const p = batch
+        .then((rows) => {
+          if (!rows) return fetchOneSupervisor(id); // batch request failed
+          const row = rows.find((r: any) => String(r.userId ?? r.userDetails?.id ?? r.id ?? '') === id);
+          // No program user for this supervisor (the entities API answers 404 for it) = no mapped coaches
+          if (!row) return toSupCoaches([]);
+          return Array.isArray(row.entities) ? toSupCoaches(row.entities) : fetchOneSupervisor(id);
+        })
+        .catch((e) => {
+          supLcCache.current.delete(id);
+          throw e;
+        });
+      supLcCache.current.set(id, p);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Province/Site changed -> the chosen supervisor may no longer be eligible
@@ -94,7 +144,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProc
     }
     let cancelled = false;
     getSupervisorLcIds(supervisor.id)
-      .then((ids) => !cancelled && setSupervisorLcIds(ids))
+      .then(({ ids }) => !cancelled && setSupervisorLcIds(ids))
       .catch(() => !cancelled && setSupervisorLcIds(new Set()));
     return () => {
       cancelled = true;
@@ -130,17 +180,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProc
 
   const lcOptions = useMemo(
     () =>
-      visibleLcs.map((lc) => ({
-        value: lc.id,
-        label: t(
-          lc.site
-            ? 'admin.assignUsers.participantReassign.step2.lcOption'
-            : 'admin.assignUsers.participantReassign.step2.lcOptionNoSite'
-        )
-          .replace('{{name}}', lc.name)
-          .replace('{{site}}', lc.site)
-          .replace('{{count}}', String(lc.count)),
-      })),
+      visibleLcs.map((lc) => ({ value: lc.id, label: formatLcLabel(lc, t) })),
     [visibleLcs, t]
   );
 
@@ -160,33 +200,39 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, onProc
   // With a destination LC chosen, only supervisors that LC is mapped to are listed.
   const fetchSupervisorsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
-      const toItem = (s: any) => ({
-        label: s.name || s.full_name || s.email || 'Unknown',
-        value: String(s.id || s._id || s.email || ''),
-      });
-      if (!targetLc) {
-        const res = await getSupervisorsByProvince({ provinceId: province, siteId: site, page, limit, search });
-        const data = res.result?.data || [];
-        return { data: data.map(toItem), total: res.result?.total ?? res.result?.count ?? data.length };
-      }
+      const supId = (s: any) => String(s.id || s._id || '');
+      const toItem = (s: any) => {
+        const name = s.name || s.full_name || s.email || 'Unknown';
+        return { label: name, name, value: String(s.id || s._id || s.email || '') };
+      };
+      // A supervisor whose lookup failed counts as having no coaches
+      const coachesOf = (s: any) =>
+        getSupervisorLcIds(supId(s)).catch(() => ({ ids: new Set<string>(), activeCoaches: 0 }));
+      // Supervisors with no mapped coach are not listed, so every supervisor has to be checked before paging
       const all: any[] = [];
       for (let pg = 1; pg <= 10; pg++) {
-        const res = await getSupervisorsByProvince({ provinceId: province, siteId: site, page: pg, limit: 100 });
+        const res = await getSupervisorsByProvince({
+          provinceId: province,
+          siteId: site,
+          page: pg,
+          limit: 100,
+          search: targetLc ? undefined : search,
+        });
         const data = res.result?.data || [];
         all.push(...data);
         if (!data.length || all.length >= (res.result?.total ?? res.result?.count ?? data.length)) break;
       }
-      const flags = await Promise.all(
-        all.map((sv) => getSupervisorLcIds(String(sv.id || sv._id || '')).then((ids) => ids.has(targetLc)).catch(() => false))
-      );
-      const q = (search || '').trim().toLowerCase();
+      prefetchSupervisorCoaches(all.map(supId));
+      const coaches = await Promise.all(all.map(coachesOf));
+      const q = targetLc ? (search || '').trim().toLowerCase() : '';
       const items = all
-        .filter((_, i) => flags[i])
-        .map(toItem)
-        .filter((o) => !q || o.label.toLowerCase().includes(q));
+        .map((s, i) => ({ s, c: coaches[i] }))
+        .filter(({ c }) => c.ids.size > 0 && (!targetLc || c.ids.has(targetLc)))
+        .map(({ s }) => toItem(s))
+        .filter((o) => !q || o.name.toLowerCase().includes(q));
       return { data: items.slice((page - 1) * limit, page * limit), total: items.length };
     },
-    [targetLc, province, site, getSupervisorLcIds]
+    [targetLc, province, site, getSupervisorLcIds, prefetchSupervisorCoaches, t]
   );
 
   const reasonOptions = useMemo(

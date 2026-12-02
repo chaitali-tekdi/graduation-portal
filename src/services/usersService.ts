@@ -153,6 +153,26 @@ export const getEntityTypesFromStorage = async (): Promise<Record<string, string
 };
 
 /**
+ * Share one in-flight request (and its result for a short time) between callers of the same no-argument fetch, so
+ * several components asking for the provinces / all sites at once, or again right after, hit the API once.
+ * Failures and empty results are not kept, the next call fetches again.
+ */
+const shareRecent = <T extends any[]>(fetchFn: () => Promise<T>, ttlMs = 30000) => {
+  let cached: { at: number; promise: Promise<T> } | null = null;
+  return (): Promise<T> => {
+    if (cached && Date.now() - cached.at < ttlMs) return cached.promise;
+    const promise = fetchFn();
+    const entry = { at: Date.now(), promise };
+    cached = entry;
+    const drop = () => {
+      if (cached === entry) cached = null;
+    };
+    promise.then((list) => !list.length && drop(), drop);
+    return promise;
+  };
+};
+
+/**
  * Shared bootstrap: ensures entity types are fetched exactly once even when
  * multiple helpers (provinces, genders, orgs, positions) call concurrently.
  * Returns the cached entity-type map after populating storage.
@@ -220,7 +240,7 @@ export const getProvincesByEntityType = async (
  * 
  * @returns A promise resolving to an array of ProvinceEntity, or empty array on error
  */
-export const getProvincesList = async (): Promise<ProvinceEntity[]> => {
+const fetchProvincesList = async (): Promise<ProvinceEntity[]> => {
   try {
     const entityTypes = await ensureEntityTypes();
     const provinceEntityTypeId = entityTypes?.['province'];
@@ -235,6 +255,7 @@ export const getProvincesList = async (): Promise<ProvinceEntity[]> => {
     return [];
   }
 };
+export const getProvincesList = shareRecent(fetchProvincesList);
 
 /**
  * Get sites list by entity type ID - Fetches all sites
@@ -276,7 +297,7 @@ export const getSitesByEntityType = async (
  * 
  * @returns A promise resolving to an array of SiteEntity, or empty array on error
  */
-export const getAllSites = async (): Promise<SiteEntity[]> => {
+const fetchAllSites = async (): Promise<SiteEntity[]> => {
   try {
     // First, check if entity types are in storage
     let entityTypes = await getEntityTypesFromStorage();
@@ -303,6 +324,7 @@ export const getAllSites = async (): Promise<SiteEntity[]> => {
     return [];
   }
 };
+export const getAllSites = shareRecent(fetchAllSites);
 
 /**
  * Get sites list by province ID - Dynamic site filter from API

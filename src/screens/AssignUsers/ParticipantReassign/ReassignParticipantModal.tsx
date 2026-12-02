@@ -1,14 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { VStack, HStack, Text, Box, Button, ButtonText, Heading, Badge, BadgeText, LucideIcon } from '@ui';
 import Modal from '@components/ui/Modal';
 import PaginationControls from '@components/DataTable/PaginationControls';
 import Select from '@components/ui/Inputs/Select';
+import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
-import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { theme } from '@config/theme';
 import { filterStyles } from '@components/Filter/Styles';
-import { loadLinkageChampions, type LCItem } from './lcData';
 import { REASSIGNMENT_REASONS, DEFAULT_REASON } from './DestinationPolicy/constants';
 
 export type ReassignParticipant = {
@@ -23,21 +22,20 @@ export type ReassignParticipant = {
 type Props = {
   participant: ReassignParticipant | null;
   /** Bulk confirmation (Step 2 Proceed): participants selected in Step 1 and the target LC */
-  bulk?: { id: string; name: string; participants: ReassignParticipant[] } | null;
+  bulk?: { id: string; name: string; reason?: string; participants: ReassignParticipant[] } | null;
   onClose: () => void;
-  /** Called with the chosen destination LC id and reason once the user confirms. */
-  onConfirm?: (data: { participantId: string; targetLcId: string; reason: string }) => void | Promise<void>;
+  /** The same paged Linkage Champion fetch the "From Current Linkage Champion" filter uses */
+  fetchLCs: (params: { page: number; limit: number; search?: string }, province?: any, site?: any) => Promise<{ data: any[]; total: number }>;
+  /** Called with the participants, destination LC id and reason once the user confirms. Resolve `false` to keep the modal open. */
+  onConfirm?: (data: { participants: ReassignParticipant[]; targetLcId: string; reason: string }) => boolean | void | Promise<boolean | void>;
 };
 
 const K = 'admin.assignUsers.participantReassign.reassignModal';
 
-const ReassignParticipantModal = ({ participant, bulk, onClose, onConfirm }: Props) => {
+const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConfirm }: Props) => {
   const { t } = useLanguage();
-  const { user } = useAuth();
-  const isSupervisor = useIsSupervisor();
-  const supervisorId = isSupervisor ? String((user as any)?.id || (user as any)?._id || '') : undefined;
-  const [lcs, setLcs] = useState<LCItem[]>([]);
   const [targetLc, setTargetLc] = useState('');
+  const [targetLcName, setTargetLcName] = useState('');
   const [province, setProvince] = useState('all-provinces');
   const [site, setSite] = useState('all-sites');
   const [reason, setReason] = useState<string>(DEFAULT_REASON);
@@ -50,6 +48,7 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, onConfirm }: Pro
   // Reset the form every time a different participant is opened
   useEffect(() => {
     setTargetLc('');
+    setTargetLcName('');
     setProvince('all-provinces');
     setSite('all-sites');
     setReason(DEFAULT_REASON);
@@ -61,58 +60,28 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, onConfirm }: Pro
     setListPage(1);
   }, [bulk]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    // @ts-ignore - injected by webpack DefinePlugin / available in React Native
-    const programId = process.env.GLOBAL_LC_PROGRAM_ID;
-    if (!programId) return;
-    loadLinkageChampions(programId, supervisorId)
-      .then((list) => !cancelled && setLcs(list))
-      .catch((e) => console.warn('Could not load linkage champions for reassignment', e));
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, supervisorId]);
-
   // Same Province/Site options as the other Reassign steps
-  const { filters: [provinceFilter, siteFilter] } = useParticipantFilterOptions(province, isOpen);
+  const { filters: [provinceFilter, siteFilter] } = useParticipantFilterOptions(province, !!participant);
   const toOptions = (filter: any) =>
     (filter?.data || []).map((o: any) => ({ value: o.value, label: o.label ?? t(o.labelKey) }));
   const provinceOptions = useMemo(() => toOptions(provinceFilter), [provinceFilter, t]);
   const siteOptions = useMemo(() => toOptions(siteFilter), [siteFilter, t]);
 
-  const lcOptions = useMemo(
-    () =>
-      lcs
-        .filter((lc) => lc.id !== participant?.currentLcId)
-        .filter((lc) => {
-          // LC province/site are labels; filter values are ids, so compare via the option labels
-          const norm = (v: any) => String(v ?? '').trim().toLowerCase();
-          const labelOf = (opts: any[], value: string) =>
-            value.startsWith('all-') ? '' : norm(opts.find((o) => o.value === value)?.label);
-          const pl = labelOf(provinceOptions, province);
-          const sl = labelOf(siteOptions, site);
-          return (!pl || norm(lc.province) === pl) && (!sl || norm(lc.site) === sl);
-        })
-        .map((lc) => ({
-          value: lc.id,
-          label: t(
-            lc.site
-              ? 'admin.assignUsers.participantReassign.step2.lcOption'
-              : 'admin.assignUsers.participantReassign.step2.lcOptionNoSite'
-          )
-            .replace('{{name}}', lc.name)
-            .replace('{{site}}', lc.site)
-            .replace('{{count}}', String(lc.count)),
-        })),
-    [lcs, participant?.currentLcId, t, province, site, provinceOptions, siteOptions]
+  // Same LC modal as the "From Current Linkage Champion" filter; the current LC can't be the destination
+  // A chosen LC may no longer match the Province/Site scope: clear it, as the filters change
+  useEffect(() => {
+    setTargetLc('');
+    setTargetLcName('');
+  }, [province, site]);
+
+  const fetchTargetLCs = useCallback(
+    async (params: { page: number; limit: number; search?: string }) => {
+      const res = await fetchLCs(params, province, site);
+      return { ...res, data: res.data.filter((lc: any) => lc.value !== participant?.currentLcId) };
+    },
+    [fetchLCs, province, site, participant?.currentLcId]
   );
 
-  // Drop a chosen LC that the filters no longer show
-  useEffect(() => {
-    if (targetLc && !lcOptions.some((o) => o.value === targetLc)) setTargetLc('');
-  }, [lcOptions, targetLc]);
   const reasonOptions = useMemo(
     () => REASSIGNMENT_REASONS.map((r) => ({ value: r.value, label: t(r.labelKey) })),
     [t]
@@ -124,12 +93,12 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, onConfirm }: Pro
     if (!bulk && (!participant || !targetLc)) return;
     try {
       setSubmitting(true);
-      await onConfirm?.({
-        participantId: bulk ? bulk.participants.map((p) => p.id).join(',') : participant!.id,
+      const ok = await onConfirm?.({
+        participants: bulk ? bulk.participants : [participant!],
         targetLcId: bulk ? bulk.id : targetLc,
-        reason,
+        reason: bulk?.reason || reason,
       });
-      onClose();
+      if (ok !== false) onClose();
     } finally {
       setSubmitting(false);
     }
@@ -335,12 +304,23 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, onConfirm }: Pro
           <Text size="sm" fontWeight="$medium" color="$textForeground">
             {t(`${K}.newLC`)} <Text color="$error500">*</Text>
           </Text>
-          <Select
+          <PaginatedSelect
+            fetchFn={fetchTargetLCs}
             value={targetLc}
-            onChange={(v: string) => setTargetLc(v)}
+            displayValue={targetLcName}
+            onChange={(v: string, label: string) => {
+              setTargetLc(v);
+              setTargetLcName(label);
+            }}
             placeholder={t(`${K}.newLCPlaceholder`)}
-            options={lcOptions}
-            {...filterStyles.input}
+            modalTitle={t('admin.assignUsers.participantReassign.allLCs')}
+            size="sm"
+            bg={filterStyles.input.bg}
+            borderColor={filterStyles.input.borderColor}
+            borderRadius={filterStyles.input.borderRadius}
+            pageSize={20}
+            showSearch
+            dependencyKey={`${province}|${site}`}
           />
         </VStack>
 

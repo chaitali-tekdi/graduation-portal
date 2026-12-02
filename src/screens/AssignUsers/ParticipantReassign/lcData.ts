@@ -6,27 +6,47 @@ export type LCItem = {
   name: string;
   site: string;
   province: string;
-  participants: any[];
-  participantIds: string[];
+  /** Participants currently assigned (program-level count) */
   count: number;
+  /** Participants currently mapped to this LC, from the LC's program-user record (id + name only) */
+  participants: Array<{ userId: string; name: string }>;
 };
 
 const CACHE_TTL_MS = 30_000;
-const CONCURRENCY = 3;
 let cache: { key: string; at: number; promise: Promise<LCItem[]> } | null = null;
 
-/** Run `fn` over `items` with at most `limit` requests in flight (avoids 429 bursts). */
-const mapWithLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]);
-    }
+/** One LC from the account-search / mapped-LC row. No per-LC request: the count comes from the program-level overview. */
+const toLcItem = (lc: any, assignedByLc: Map<string, number>, entitiesByLc: Map<string, any[]>): LCItem => {
+  const id = String(lc.id || '');
+  return {
+    id,
+    name: lc.name || lc.full_name || lc.email || '',
+    site:
+      lc.site?.label ||
+      lc.userDetails?.site?.label ||
+      lc.userDetails?.district?.label ||
+      lc.userDetails?.local_municipality?.label ||
+      '',
+    province: lc.province?.label || lc.userDetails?.province?.label || '',
+    count: assignedByLc.get(id) ?? 0,
+    participants: (entitiesByLc.get(id) || []).map((e: any) => ({ userId: String(e.userId), name: e.name || '' })),
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
+};
+
+/**
+ * Participants currently mapped to one LC (always a fresh request, never cached, so the table reflects the latest
+ * assignment data). Used only for the LC(s) whose participants are actually shown.
+ */
+export const fetchLcParticipants = async (programId: string, lcId: string): Promise<any[]> => {
+  const res: any = await getMappedParticipantsForLC({
+    userId: lcId,
+    programId,
+    type: 'user',
+    page: 1,
+    limit: 500,
+    search: '',
+  });
+  return (res.result?.data || []).filter((r: any) => r?.status !== 'REASSIGNED');
 };
 
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {
@@ -59,6 +79,7 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
 
   // Program-level assigned count per LC (same source as User Management: overview.assigned)
   const assignedByLc = new Map<string, number>();
+  const entitiesByLc = new Map<string, any[]>();
   try {
     const programRes = await getParticipants(programId, {
       excludeMapped: false,
@@ -68,50 +89,45 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
     });
     (programRes.result?.data || []).forEach((row: any) => {
       const key = String(row.userId ?? row.userDetails?.id ?? row.id ?? '');
-      if (key) assignedByLc.set(key, Number(row.overview?.assigned ?? 0));
+      if (key) {
+        assignedByLc.set(key, Number(row.overview?.assigned ?? 0));
+        entitiesByLc.set(
+          key,
+          // REASSIGNED entries are history of participants that moved to another LC
+          Array.isArray(row.entities) ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED') : []
+        );
+      }
     });
   } catch (e) {
     console.warn('Could not load program-level LC assigned counts', e);
   }
 
-  const list = await mapWithLimit(lcRows, CONCURRENCY, async (lc: any): Promise<LCItem> => {
-    const id = String(lc.id || '');
-    let res: any = {};
-    try {
-      res = await getMappedParticipantsForLC({
-        userId: id,
-        programId,
-        type: 'user',
-        page: 1,
-        limit: 500,
-        search: '',
-      });
-    } catch (e) {
-      console.warn(`Could not load participants mapped to LC ${id}`, e);
-    }
-    const rows: any[] = res.result?.data || [];
-    const participantIds = rows
-      .map((r: any) => String(r.userId || r.userDetails?.id || ''))
-      .filter(Boolean);
-    return {
-      id,
-      name: lc.name || lc.full_name || lc.email || '',
-      site:
-        lc.site?.label ||
-        lc.userDetails?.site?.label ||
-        lc.userDetails?.district?.label ||
-        lc.userDetails?.local_municipality?.label ||
-        '',
-      province: lc.province?.label || lc.userDetails?.province?.label || '',
-      participants: rows,
-      participantIds,
-      count:
-        participantIds.length > 0
-          ? res.total ?? res.result?.total ?? res.result?.count ?? participantIds.length
-          : assignedByLc.get(id) ?? 0,
-    };
-  });
-  return list.filter((lc) => lc.id);
+  return lcRows.map((lc: any) => toLcItem(lc, assignedByLc, entitiesByLc)).filter((lc) => lc.id);
+};
+
+/** The one LC label used by every LC modal: "Name — Site (N active participants)" (no site: "Name (N active participants)") */
+export const formatLcLabel = (lc: Pick<LCItem, 'name' | 'site' | 'count'>, t: (key: string) => string): string =>
+  t(
+    lc.site
+      ? 'admin.assignUsers.participantReassign.step2.lcOption'
+      : 'admin.assignUsers.participantReassign.step2.lcOptionNoSite'
+  )
+    .replace('{{name}}', lc.name)
+    .replace('{{site}}', lc.site)
+    .replace('{{count}}', String(lc.count));
+
+/** Drop the shared LC cache so the next load reflects the latest assignment counts. */
+export const invalidateLinkageChampions = () => {
+  cache = null;
+};
+
+/**
+ * After a reassignment reload the LC list (a couple of requests, no per-LC participant fan-out) so the per-LC counts
+ * are current.
+ */
+export const refreshLinkageChampions = (programId: string, supervisorId?: string): Promise<LCItem[]> => {
+  invalidateLinkageChampions();
+  return loadLinkageChampions(programId, supervisorId);
 };
 
 /** Shared, de-duplicated LC loader: both Reassign steps reuse one set of requests. */

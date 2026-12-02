@@ -1548,6 +1548,13 @@
         "pathway": "Pathway",
         "quickAction": "Quick Action",
         "reassign": "Reassign",
+        "reassignResult": {
+          "success": "{{count}} participant(s) reassigned successfully",
+          "partial": "{{succeeded}} participant(s) reassigned, {{failed}} failed",
+          "failed": "Reassignment failed. No participants were moved.",
+          "failedReason": "No participants were moved: {{reason}}",
+          "alreadyAssigned": "Participant is already assigned to the selected Linkage Champion"
+        },
         "reassignModal": {
           "title": "Reassign Participant",
           "description": "Transfer this participant to another Linkage Champion.",

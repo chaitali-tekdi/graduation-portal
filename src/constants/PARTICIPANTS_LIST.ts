@@ -43,6 +43,7 @@ export const STATUS = {
   COMPLETED: 'Completed',
   DROPOUT: 'Dropped out',
   DROPPED_OUT: 'Dropped out',
+  REASSIGNED: 'Reassigned',
   GRADUATED: 'Graduated',
   NOT_ELIGIBLE: 'Not Eligible',
 };
