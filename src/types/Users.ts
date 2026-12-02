@@ -3,6 +3,8 @@
  * Type definitions for User Management screen
  */
 
+import type { RoleTitle } from '@constants/ROLES';
+
 /**
  * Role data from API
  */
@@ -113,7 +115,7 @@ export interface AdminUserManagementData {
   id: string;
   name: string;
   email: string;
-  role: 'BRAC admin' | 'Supervisor' | 'Linkage Champion' | 'Participant';
+  role: RoleTitle;
   status: 'Active' | 'Deactivated';
   province: string;
   lastLogin: string;

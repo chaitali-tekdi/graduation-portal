@@ -1,5 +1,5 @@
 /**
- * Linkage Champion Profile Types
+ * Coach Profile Types
  * Type definitions for LC profile data structure
  */
 
