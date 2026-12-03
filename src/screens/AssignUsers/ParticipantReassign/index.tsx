@@ -159,12 +159,13 @@ const ParticipantReassign = () => {
     [supervisorId, t]
   );
   // "From Current Linkage Champion" filter modal: every Coach in the logged-in user's scope (Admin: all, Supervisor: their
-  // mapped LCs), each with its actual assigned participant count (0 included). Fetches the scope once and pages
+  // mapped LCs), each with its actual assigned participant count (Coaches with 0 participants are hidden). Fetches the scope once and pages
   // client-side.
   const fetchLCsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const all = await fetchLCs({ page: 1, limit: 500, search }, filterByProvince, site);
-      const rows = all.data;
+      // Hide Coaches with 0 assigned participants
+      const rows = all.data.filter((r: any) => (r.count ?? 0) > 0);
       return {
         data: rows.slice((page - 1) * limit, page * limit),
         total: rows.length,
