@@ -1558,6 +1558,7 @@
           "failedReason": "No participants were moved: {{reason}}",
           "alreadyAssigned": "Participant is already assigned to the selected Linkage Champion"
         },
+        "assignedCount": "{{count}} assigned participants",
         "reassignModal": {
           "title": "Reassign Participant",
           "description": "Transfer this participant to another Linkage Champion.",
@@ -1587,6 +1588,7 @@
           "lcOption": "{{name}} — {{site}} ({{count}} active participants)",
           "lcOptionNoSite": "{{name}} ({{count}} active participants)",
           "reason": "Reason for Reassignment",
+          "assignedCoaches": "{{count}} assigned coaches",
           "reasonPlaceholder": "Select reason for reassignment",
           "customReasonPlaceholder": "Enter the reason for reassignment",
           "proceed": "Proceed to Reassign {{count}} Participants to Target LC",

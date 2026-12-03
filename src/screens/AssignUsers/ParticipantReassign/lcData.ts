@@ -23,6 +23,7 @@ export const isIneligibleParticipant = (e: any): boolean => {
   const acct = norm(e?.userDetails?.status ?? e?.accountUserStatus);
   return (
     st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
+    st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
     acct === 'INACTIVE' || acct === 'DEACTIVATED'
   );
 };
@@ -83,14 +84,22 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
     }));
   } else {
     // Same call User Management makes for All Roles -> Linkage Champion
-    const lcResponse = await getUsersList({
-      tenant_code: 'brac',
-      type: 'org_admin',
-      role: 'org_admin',
-      page: 1,
-      limit: 100,
-    });
-    lcRows = lcResponse.result?.data || [];
+    // The account search is paged (sorted by name, 100 per page): read every page, otherwise Coaches past the first
+    // 100 never reach the destination list / Supervisor filter
+    lcRows = [];
+    for (let page = 1; page <= 20; page++) {
+      const lcResponse = await getUsersList({
+        tenant_code: 'brac',
+        type: 'org_admin',
+        role: 'org_admin',
+        page,
+        limit: 100,
+      });
+      const rows = lcResponse.result?.data || [];
+      lcRows.push(...rows);
+      const total = lcResponse.result?.total ?? lcResponse.result?.count;
+      if (rows.length < 100 || (typeof total === 'number' && lcRows.length >= total)) break;
+    }
   }
 
   // Program-level assigned count per LC (same source as User Management: overview.assigned)
@@ -122,6 +131,10 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
 
   return lcRows.map((lc: any) => toLcItem(lc, assignedByLc, entitiesByLc)).filter((lc) => lc.id);
 };
+
+/** Secondary line shown under a Coach's name in every LC modal: "N assigned participants" (same count as the LC list) */
+export const formatLcCount = (count: number, t: (key: string) => string): string =>
+  t('admin.assignUsers.participantReassign.assignedCount').replace('{{count}}', String(count));
 
 /** The one LC label used by every LC modal: "Name — Site (N active participants)" (no site: "Name (N active participants)") */
 export const formatLcLabel = (lc: Pick<LCItem, 'name' | 'site' | 'count'>, t: (key: string) => string): string =>

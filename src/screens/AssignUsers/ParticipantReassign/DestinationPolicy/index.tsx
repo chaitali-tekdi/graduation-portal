@@ -7,7 +7,7 @@ import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
-import { loadLinkageChampions, formatLcLabel } from '../lcData';
+import { loadLinkageChampions, formatLcCount } from '../lcData';
 import { getSupervisorsByProvince, getMappedLCsForSupervisor, getParticipants } from '../../../../services/assignUsersService';
 import { REASSIGNMENT_REASONS } from './constants';
 import { DestinationPolicyStyles as styles } from './Styles';
@@ -180,22 +180,16 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
     if (targetLc && !visibleLcs.some((lc) => lc.id === targetLc)) setTargetLc('');
   }, [visibleLcs, targetLc]);
 
-  const lcOptions = useMemo(
-    () =>
-      visibleLcs.map((lc) => ({ value: lc.id, label: formatLcLabel(lc, t) })),
-    [visibleLcs, t]
-  );
-
   // Feeds the shared LC modal from the (province/site filtered) LC options; search/paging local
   const fetchLCsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const q = (search || '').trim().toLowerCase();
       const items = visibleLcs
-        .map((lc, i) => ({ value: lc.id, label: lcOptions[i].label, name: lc.name }))
+        .map((lc) => ({ value: lc.id, label: lc.name, name: lc.name, status: formatLcCount(lc.count, t) }))
         .filter((o) => !q || o.name.toLowerCase().includes(q));
       return { data: items.slice((page - 1) * limit, page * limit), total: items.length };
     },
-    [visibleLcs, lcOptions]
+    [visibleLcs, t]
   );
 
   // Supervisors for the shared modal. Same API as Assign Users -> Participant to Coach.
@@ -203,9 +197,15 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
   const fetchSupervisorsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const supId = (s: any) => String(s.id || s._id || '');
-      const toItem = (s: any) => {
+      const toItem = (s: any, coachCount: number) => {
         const name = s.name || s.full_name || s.email || 'Unknown';
-        return { label: name, name, value: String(s.id || s._id || s.email || '') };
+        // Secondary line under the name (the modal shows `status`): number of Coaches mapped to this Supervisor
+        return {
+          label: name,
+          name,
+          value: String(s.id || s._id || s.email || ''),
+          status: t('admin.assignUsers.participantReassign.step2.assignedCoaches').replace('{{count}}', String(coachCount)),
+        };
       };
       // A supervisor whose lookup failed counts as having no coaches
       const coachesOf = (s: any) =>
@@ -230,7 +230,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
       const items = all
         .map((s, i) => ({ s, c: coaches[i] }))
         .filter(({ c }) => c.ids.size > 0 && (!targetLc || c.ids.has(targetLc)))
-        .map(({ s }) => toItem(s))
+        .map(({ s, c }) => toItem(s, c.ids.size))
         .filter((o) => !q || o.name.toLowerCase().includes(q));
       return { data: items.slice((page - 1) * limit, page * limit), total: items.length };
     },
@@ -322,7 +322,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
           </HStack>
           <PaginatedSelect
             value={targetLc}
-            displayValue={lcOptions.find((o) => o.value === targetLc)?.label || ''}
+            displayValue={lcs.find((lc) => lc.id === targetLc)?.name || ''}
             onChange={(v: string) => setTargetLc(v)}
             fetchFn={fetchLCsForSelect}
             placeholder={t('admin.assignUsers.participantReassign.step2.targetLCPlaceholder')}

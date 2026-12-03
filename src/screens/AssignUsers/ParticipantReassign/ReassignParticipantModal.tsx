@@ -82,12 +82,10 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
   const fetchTargetLCs = useCallback(
     async (params: { page: number; limit: number; search?: string }) => {
       const res = await fetchLCs(params, province, site);
-      // Name only: drop the Active/Inactive status line the list would show under each Coach
+      // Each row carries the name and the assigned participant count (secondary line)
       return {
         ...res,
-        data: res.data
-          .filter((lc: any) => lc.value !== participant?.currentLcId)
-          .map(({ status, ...rest }: any) => rest),
+        data: res.data.filter((lc: any) => lc.value !== participant?.currentLcId),
       };
     },
     [fetchLCs, province, site, participant?.currentLcId]

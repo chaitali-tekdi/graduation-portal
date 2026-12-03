@@ -33,7 +33,7 @@ import { theme } from '@config/theme';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
 import { getInitials } from '@utils/helper';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
-import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcLabel, isIneligibleParticipant, type LCItem } from './lcData';
+import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcCount, isIneligibleParticipant, type LCItem } from './lcData';
 import { reassignParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
 import { getUsersList } from '../../../services/usersService';
 import { ParticipantReassignStyles as styles } from './Styles';
@@ -146,7 +146,10 @@ const ParticipantReassign = () => {
             return {
               ...r,
               value: String(r.id),
-              label: formatLcLabel(known ?? { name, site: '', count: 0 }, t),
+              // Name on the first line, assigned participant count on the secondary line (the modal shows `status`)
+              label: name,
+              status: formatLcCount(known?.count ?? 0, t),
+              count: known?.count ?? 0,
               name,
             };
           }),
@@ -155,18 +158,20 @@ const ParticipantReassign = () => {
     },
     [supervisorId, t]
   );
-  // "All Linkage Champions" filter modal: every LC in the logged-in user's scope (Admin: all Coaches, Supervisor: only
-  // their mapped LCs), including those with 0 participants. Fetches the scope once and pages client-side.
+  // "From Current Linkage Champion" filter modal: Coaches in the logged-in user's scope (Admin: all, Supervisor: their
+  // mapped LCs) that have at least one eligible participant. Fetches the scope once and pages client-side.
   const fetchLCsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const all = await fetchLCs({ page: 1, limit: 500, search }, filterByProvince, site);
-      const rows = all.data.map(({ status, ...rest }: any) => rest);
+      // Only Coaches with at least one eligible assigned participant (Dropout / Deactivated / Not Eligible are
+      // already left out of the count). Applies to this filter only; the other LC lists show every Coach.
+      const rows = all.data.filter((r: any) => (r.count ?? 0) > 0);
       return {
         data: rows.slice((page - 1) * limit, page * limit),
         total: rows.length,
       };
     },
-    [fetchLCs, filterByProvince, site]
+    [fetchLCs, filterByProvince, site, reloadKey]
   );
 
   const filterOptions = useMemo(() => {
@@ -183,7 +188,7 @@ const ParticipantReassign = () => {
         placeholderKey: 'admin.assignUsers.participantReassign.allLCs',
         fetchFn: fetchLCsForSelect,
         // Re-query only when the scope changes (not when the per-LC participant data loads)
-        dependencyKey: `${filterByProvince ?? ''}|${site ?? ''}|${supervisorId ?? ''}`,
+        dependencyKey: `${filterByProvince ?? ''}|${site ?? ''}|${supervisorId ?? ''}|${reloadKey}`,
         pageSize: 20,
         showSearch: true,
       },
@@ -195,7 +200,7 @@ const ParticipantReassign = () => {
         placeholderKey: 'admin.assignUsers.participantReassign.searchPlaceholder',
       },
     ].filter(Boolean);
-  }, [provinceSiteFilters, fetchLCsForSelect, filterByProvince, site, supervisorId]);
+  }, [provinceSiteFilters, fetchLCsForSelect, filterByProvince, site, supervisorId, reloadKey]);
 
   // Fetch all LCs with the participants currently assigned to each
   useEffect(() => {
