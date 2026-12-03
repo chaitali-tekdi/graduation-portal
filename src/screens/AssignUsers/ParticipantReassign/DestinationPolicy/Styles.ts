@@ -4,7 +4,8 @@ import { filterStyles } from '@components/Filter/Styles';
 export const DestinationPolicyStyles = {
   heading: CardStyles.headingStyles,
   description: CardStyles.descriptionTextStyles,
-  input: filterStyles.input,
+  // White fields with the same 1px #D4D4D4 border as the custom reason input
+  input: { ...filterStyles.input, bg: '#FFFFFF', borderColor: '#D4D4D4' },
   card: {
     backgroundColor: '$white',
     borderRadius: '$2xl',

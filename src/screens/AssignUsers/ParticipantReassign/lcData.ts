@@ -12,6 +12,21 @@ export type LCItem = {
   participants: Array<{ userId: string; name: string }>;
 };
 
+/**
+ * Dropped-out or deactivated participants are not eligible for reassignment: hidden from every list and count.
+ * Display-only; assignments and records are never changed. `status` is the participant status, `userDetails.status`
+ * the account status.
+ */
+export const isIneligibleParticipant = (e: any): boolean => {
+  const norm = (v: any) => String(v ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  const st = norm(e?.status);
+  const acct = norm(e?.userDetails?.status ?? e?.accountUserStatus);
+  return (
+    st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
+    acct === 'INACTIVE' || acct === 'DEACTIVATED'
+  );
+};
+
 const CACHE_TTL_MS = 30_000;
 let cache: { key: string; at: number; promise: Promise<LCItem[]> } | null = null;
 
@@ -28,7 +43,8 @@ const toLcItem = (lc: any, assignedByLc: Map<string, number>, entitiesByLc: Map<
       lc.userDetails?.local_municipality?.label ||
       '',
     province: lc.province?.label || lc.userDetails?.province?.label || '',
-    count: assignedByLc.get(id) ?? 0,
+    // Count only eligible participants when the entity list is known; otherwise fall back to the program-level count
+    count: entitiesByLc.has(id) ? (entitiesByLc.get(id) || []).length : assignedByLc.get(id) ?? 0,
     participants: (entitiesByLc.get(id) || []).map((e: any) => ({ userId: String(e.userId), name: e.name || '' })),
   };
 };
@@ -46,7 +62,7 @@ export const fetchLcParticipants = async (programId: string, lcId: string): Prom
     limit: 500,
     search: '',
   });
-  return (res.result?.data || []).filter((r: any) => r?.status !== 'REASSIGNED');
+  return (res.result?.data || []).filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
 };
 
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {
@@ -94,7 +110,9 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
         entitiesByLc.set(
           key,
           // REASSIGNED entries are history of participants that moved to another LC
-          Array.isArray(row.entities) ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED') : []
+          Array.isArray(row.entities)
+            ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED' && !isIneligibleParticipant(e))
+            : []
         );
       }
     });

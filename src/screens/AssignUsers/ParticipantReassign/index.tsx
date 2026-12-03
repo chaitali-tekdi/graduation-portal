@@ -33,7 +33,7 @@ import { theme } from '@config/theme';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
 import { getInitials } from '@utils/helper';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
-import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcLabel, type LCItem } from './lcData';
+import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcLabel, isIneligibleParticipant, type LCItem } from './lcData';
 import { reassignParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
 import { getUsersList } from '../../../services/usersService';
 import { ParticipantReassignStyles as styles } from './Styles';
@@ -62,6 +62,8 @@ const ParticipantReassign = () => {
   const [reassignTarget, setReassignTarget] = useState<ReassignParticipant | null>(null);
   const [bulkTarget, setBulkTarget] = useState<{ id: string; name: string; reason: string; participants: ReassignParticipant[] } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Bumped after a successful reassignment to remount Step 1 / Step 2 filters with no previous values
+  const [resetKey, setResetKey] = useState(0);
   // Static participant details (province, site, pathway) by id: they don't change on reassignment, so they are
   // read once from the entities API of an LC the user picks and then reused (no per-participant / per-LC refetch)
   const detailsRef = useRef<Record<string, any>>({});
@@ -153,8 +155,17 @@ const ParticipantReassign = () => {
     },
     [supervisorId, t]
   );
+  // "All Linkage Champions" filter modal: every LC in the logged-in user's scope (Admin: all Coaches, Supervisor: only
+  // their mapped LCs), including those with 0 participants. Fetches the scope once and pages client-side.
   const fetchLCsForSelect = useCallback(
-    (params: { page: number; limit: number; search?: string }) => fetchLCs(params, filterByProvince, site),
+    async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
+      const all = await fetchLCs({ page: 1, limit: 500, search }, filterByProvince, site);
+      const rows = all.data.map(({ status, ...rest }: any) => rest);
+      return {
+        data: rows.slice((page - 1) * limit, page * limit),
+        total: rows.length,
+      };
+    },
     [fetchLCs, filterByProvince, site]
   );
 
@@ -255,12 +266,14 @@ const ParticipantReassign = () => {
       name: p.name,
       userDetails: detailsRef.current[p.userId],
     });
+    // Details load lazily; once known, hide deactivated accounts (dropouts are already excluded at source)
+    const eligible = (rows: any[]) => rows.filter((r) => !isIneligibleParticipant(r));
     if (selectedLcId) {
       const lc = lcs.find((l) => l.id === selectedLcId);
-      if (lc) return [{ lc, rows: lc.participants.map(toRow) }];
-      return extraScope && extraScope.lc.id === selectedLcId ? [extraScope] : [];
+      if (lc) return [{ lc, rows: eligible(lc.participants.map(toRow)) }];
+      return extraScope && extraScope.lc.id === selectedLcId ? [{ ...extraScope, rows: eligible(extraScope.rows) }] : [];
     }
-    return lcs.filter((l) => l.participants.length > 0).map((l) => ({ lc: l, rows: l.participants.map(toRow) }));
+    return lcs.filter((l) => l.participants.length > 0).map((l) => ({ lc: l, rows: eligible(l.participants.map(toRow)) }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lcs, selectedLcId, extraScope, detailsVersion]);
 
@@ -386,11 +399,10 @@ const ParticipantReassign = () => {
       } catch (error) {
         console.error('Could not refresh linkage champions after reassignment:', error);
       }
-      setSelected((prev) => {
-        const next = new Set(prev);
-        movedIds.forEach((id) => next.delete(id));
-        return next;
-      });
+      // Fresh start: no filters, dropdown values or selection carried over
+      setSelected(new Set());
+      setFilterValues({});
+      setResetKey((k) => k + 1);
     }
     if (failed === 0) {
       showToast(t(`${base}.success`).replace('{{count}}', String(succeeded)), 'success');
@@ -582,9 +594,8 @@ const ParticipantReassign = () => {
       </Text>
 
       <FilterButton
+        key={`filters-${resetKey}`}
         data={filterOptions}
-        showClearButton={false}
-        hideTitleHeader
         showLabels
         searchAtEnd
         _container={{ bg: '$backgroundLight50', borderRadius: '$xl', p: '$4' }}
@@ -663,6 +674,7 @@ const ParticipantReassign = () => {
       </Box>
     </Card>
     <DestinationPolicy
+      key={`policy-${resetKey}`}
       selectedCount={selected.size}
       initialProvince={filterByProvince}
       initialSite={site}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewProps, TextProps } from 'react-native';
-import { VStack, HStack, Text, Card, Heading, Button, ButtonText, LucideIcon, Pressable } from '@ui';
+import { VStack, HStack, Text, Card, Heading, Button, ButtonText, LucideIcon, Pressable, Input, InputField } from '@ui';
+import { filterStyles } from '@components/Filter/Styles';
 import Select from '@components/ui/Inputs/Select';
 import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
@@ -8,7 +9,7 @@ import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { loadLinkageChampions, formatLcLabel } from '../lcData';
 import { getSupervisorsByProvince, getMappedLCsForSupervisor, getParticipants } from '../../../../services/assignUsersService';
-import { REASSIGNMENT_REASONS, DEFAULT_REASON } from './constants';
+import { REASSIGNMENT_REASONS } from './constants';
 import { DestinationPolicyStyles as styles } from './Styles';
 
 declare const process: { env: { [key: string]: string | undefined } } | undefined;
@@ -31,7 +32,8 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
   const isSupervisor = useIsSupervisor();
   const supervisorId = isSupervisor ? String((user as any)?.id || (user as any)?._id || '') : undefined;
   const [targetLc, setTargetLc] = useState('');
-  const [reason, setReason] = useState<string>(DEFAULT_REASON);
+  const [reason, setReason] = useState<string>('');
+  const [customReason, setCustomReason] = useState('');
   const [province, setProvince] = useState('all-provinces');
   const [site, setSite] = useState('all-sites');
   // Follow Step 1's Province/Site whenever they change there (Step 2 edits never flow back)
@@ -240,7 +242,20 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
     [t]
   );
 
-  const canProceed = selectedCount > 0 && !!targetLc;
+  // One common Clear for every Step 2 filter (Province, Site, Supervisor, Destination LC, Reason)
+  const hasFilters =
+    province !== 'all-provinces' || site !== 'all-sites' || !!supervisor || !!targetLc || !!reason;
+  const clearAll = () => {
+    setProvince('all-provinces');
+    setSite('all-sites');
+    setSupervisor(null);
+    setTargetLc('');
+    setReason('');
+    setCustomReason('');
+  };
+
+  const finalReason = reason === 'other' ? customReason.trim() : reason;
+  const canProceed = selectedCount > 0 && !!targetLc && !!finalReason;
 
   return (
     <Card {...(styles.card as ViewProps)}>
@@ -248,6 +263,14 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
       <Text {...(styles.description as TextProps)}>
         {t('admin.assignUsers.participantReassign.step2.description')}
       </Text>
+
+      {hasFilters && (
+        <HStack justifyContent="flex-end" mb="$2">
+          <Pressable onPress={clearAll}>
+            <Text fontSize="$sm" color="$textLight500" $hover-color="$textForeground">{t('common.clear', 'Clear')}</Text>
+          </Pressable>
+        </HStack>
+      )}
 
       <VStack {...(styles.fieldsRow as any)}>
         <VStack {...(styles.field as ViewProps)}>
@@ -270,11 +293,6 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
         <VStack {...(styles.field as ViewProps)}>
           <HStack justifyContent="space-between" alignItems="center">
             <Text {...(styles.label as TextProps)}>{t('admin.filters.selectSupervisor')}</Text>
-            {supervisor && (
-              <Pressable onPress={() => setSupervisor(null)}>
-                <Text fontSize="$xs" color="$textLight500">{t('common.clear', 'Clear')}</Text>
-              </Pressable>
-            )}
           </HStack>
           <PaginatedSelect
             value={supervisor?.id || ''}
@@ -301,11 +319,6 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
               {t('admin.assignUsers.participantReassign.step2.targetLC')}{' '}
               <Text {...(styles.required as TextProps)}>*</Text>
             </Text>
-            {targetLc ? (
-              <Pressable onPress={() => setTargetLc('')}>
-                <Text fontSize="$xs" color="$textLight500">{t('common.clear', 'Clear')}</Text>
-              </Pressable>
-            ) : null}
           </HStack>
           <PaginatedSelect
             value={targetLc}
@@ -324,16 +337,36 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
           />
         </VStack>
         <VStack {...(styles.field as ViewProps)}>
-          <Text {...(styles.label as TextProps)}>
-            {t('admin.assignUsers.participantReassign.step2.reason')}{' '}
-            <Text {...(styles.required as TextProps)}>*</Text>
-          </Text>
+          <HStack justifyContent="space-between" alignItems="center">
+            <Text {...(styles.label as TextProps)}>
+              {t('admin.assignUsers.participantReassign.step2.reason')}{' '}
+              <Text {...(styles.required as TextProps)}>*</Text>
+            </Text>
+          </HStack>
           <Select
             value={reason}
-            onChange={(v: string) => setReason(v)}
+            onChange={(v: string) => {
+              setReason(v);
+              if (v !== 'other') setCustomReason('');
+            }}
             options={reasonOptions}
+            placeholder={t('admin.assignUsers.participantReassign.step2.reasonPlaceholder')}
             {...styles.input}
           />
+          {reason === 'other' && (
+            <Input {...(styles.input as any)} size="sm" bg="#FFFFFF" borderWidth={1} borderColor="#D4D4D4" mt="$2">
+              <InputField
+                value={customReason}
+                onChangeText={setCustomReason}
+                fontSize="$sm"
+                fontFamily="Inter"
+                color="$textForeground"
+                placeholderTextColor="$text500"
+                placeholder={t('admin.assignUsers.participantReassign.step2.customReasonPlaceholder')}
+                maxLength={500}
+              />
+            </Input>
+          )}
         </VStack>
       </VStack>
 
@@ -343,7 +376,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
           onProceed?.({
             targetLcId: targetLc,
             targetLcName: lcs.find((lc) => lc.id === targetLc)?.name || '',
-            reason,
+            reason: finalReason,
           })
         }
         isDisabled={!canProceed} opacity={canProceed ? 1 : 0.5}>

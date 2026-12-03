@@ -1587,6 +1587,8 @@
           "lcOption": "{{name}} — {{site}} ({{count}} active participants)",
           "lcOptionNoSite": "{{name}} ({{count}} active participants)",
           "reason": "Reason for Reassignment",
+          "reasonPlaceholder": "Select reason for reassignment",
+          "customReasonPlaceholder": "Enter the reason for reassignment",
           "proceed": "Proceed to Reassign {{count}} Participants to Target LC",
           "reasons": {
             "workloadRebalancing": "Workload Rebalancing (Equitable Caseload Distribution)",

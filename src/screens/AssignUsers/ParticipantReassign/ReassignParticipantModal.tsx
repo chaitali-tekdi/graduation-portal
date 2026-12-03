@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { VStack, HStack, Text, Box, Button, ButtonText, Heading, Badge, BadgeText, LucideIcon } from '@ui';
+import { VStack, HStack, Text, Box, Button, ButtonText, Heading, Badge, BadgeText, LucideIcon, Pressable, Input, InputField } from '@ui';
 import Modal from '@components/ui/Modal';
 import PaginationControls from '@components/DataTable/PaginationControls';
 import Select from '@components/ui/Inputs/Select';
@@ -8,7 +8,7 @@ import { useLanguage } from '@contexts/LanguageContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { theme } from '@config/theme';
 import { filterStyles } from '@components/Filter/Styles';
-import { REASSIGNMENT_REASONS, DEFAULT_REASON } from './DestinationPolicy/constants';
+import { REASSIGNMENT_REASONS } from './DestinationPolicy/constants';
 
 export type ReassignParticipant = {
   id: string;
@@ -30,6 +30,9 @@ type Props = {
   onConfirm?: (data: { participants: ReassignParticipant[]; targetLcId: string; reason: string }) => boolean | void | Promise<boolean | void>;
 };
 
+// White fields with the same #D4D4D4 border as the Step 2 filters
+const whiteInput = { ...filterStyles.input, bg: '#FFFFFF', borderColor: '#D4D4D4' };
+
 const K = 'admin.assignUsers.participantReassign.reassignModal';
 
 const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConfirm }: Props) => {
@@ -38,7 +41,8 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
   const [targetLcName, setTargetLcName] = useState('');
   const [province, setProvince] = useState('all-provinces');
   const [site, setSite] = useState('all-sites');
-  const [reason, setReason] = useState<string>(DEFAULT_REASON);
+  const [reason, setReason] = useState<string>('');
+  const [customReason, setCustomReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [showList, setShowList] = useState(false);
   const [listPage, setListPage] = useState(1);
@@ -51,7 +55,8 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
     setTargetLcName('');
     setProvince('all-provinces');
     setSite('all-sites');
-    setReason(DEFAULT_REASON);
+    setReason('');
+    setCustomReason('');
   }, [participant?.id]);
 
   // Keep the selected list collapsed (and on page 1) each time the modal opens
@@ -77,7 +82,13 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
   const fetchTargetLCs = useCallback(
     async (params: { page: number; limit: number; search?: string }) => {
       const res = await fetchLCs(params, province, site);
-      return { ...res, data: res.data.filter((lc: any) => lc.value !== participant?.currentLcId) };
+      // Name only: drop the Active/Inactive status line the list would show under each Coach
+      return {
+        ...res,
+        data: res.data
+          .filter((lc: any) => lc.value !== participant?.currentLcId)
+          .map(({ status, ...rest }: any) => rest),
+      };
     },
     [fetchLCs, province, site, participant?.currentLcId]
   );
@@ -87,7 +98,18 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
     [t]
   );
 
-  const canConfirm = bulk ? !submitting : !!participant && !!targetLc && !submitting;
+  const hasFilters = province !== 'all-provinces' || site !== 'all-sites' || !!targetLc || !!reason;
+  const clearAll = () => {
+    setProvince('all-provinces');
+    setSite('all-sites');
+    setTargetLc('');
+    setTargetLcName('');
+    setReason('');
+    setCustomReason('');
+  };
+
+  const finalReason = reason === 'other' ? customReason.trim() : reason;
+  const canConfirm = bulk ? !submitting : !!participant && !!targetLc && !!finalReason && !submitting;
 
   const handleConfirm = async () => {
     if (!bulk && (!participant || !targetLc)) return;
@@ -96,7 +118,7 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
       const ok = await onConfirm?.({
         participants: bulk ? bulk.participants : [participant!],
         targetLcId: bulk ? bulk.id : targetLc,
-        reason: bulk?.reason || reason,
+        reason: bulk?.reason || finalReason,
       });
       if (ok !== false) onClose();
     } finally {
@@ -276,6 +298,14 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
           </HStack>
         </Box>
 
+        {hasFilters && (
+          <HStack justifyContent="flex-end">
+            <Pressable onPress={clearAll}>
+              <Text size="sm" color="$textLight500" $hover-color="$textForeground">{t('common.clear', 'Clear')}</Text>
+            </Pressable>
+          </HStack>
+        )}
+
         <HStack space="md">
           <VStack space="xs" flex={1}>
             <Text size="sm" fontWeight="$medium" color="$textForeground">
@@ -288,7 +318,7 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
                 setSite('all-sites');
               }}
               options={provinceOptions}
-              {...filterStyles.input}
+              {...whiteInput}
             />
           </VStack>
 
@@ -296,7 +326,7 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
             <Text size="sm" fontWeight="$medium" color="$textForeground">
               {t('admin.assignUsers.participantReassign.site')}
             </Text>
-            <Select value={site} onChange={(v: string) => setSite(v)} options={siteOptions} {...filterStyles.input} />
+            <Select value={site} onChange={(v: string) => setSite(v)} options={siteOptions} {...whiteInput} />
           </VStack>
         </HStack>
 
@@ -315,8 +345,8 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
             placeholder={t(`${K}.newLCPlaceholder`)}
             modalTitle={t('admin.assignUsers.participantReassign.allLCs')}
             size="sm"
-            bg={filterStyles.input.bg}
-            borderColor={filterStyles.input.borderColor}
+            bg={whiteInput.bg}
+            borderColor={whiteInput.borderColor}
             borderRadius={filterStyles.input.borderRadius}
             pageSize={20}
             showSearch
@@ -330,10 +360,28 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
           </Text>
           <Select
             value={reason}
-            onChange={(v: string) => setReason(v)}
+            onChange={(v: string) => {
+              setReason(v);
+              if (v !== 'other') setCustomReason('');
+            }}
             options={reasonOptions}
-            {...filterStyles.input}
+            placeholder={t('admin.assignUsers.participantReassign.step2.reasonPlaceholder')}
+            {...whiteInput}
           />
+          {reason === 'other' && (
+            <Input {...(whiteInput as any)} size="sm" borderWidth={1} mt="$2" mb="5px">
+              <InputField
+                value={customReason}
+                onChangeText={setCustomReason}
+                fontSize="$sm"
+                fontFamily="Inter"
+                color="$textForeground"
+                placeholderTextColor="$text500"
+                placeholder={t('admin.assignUsers.participantReassign.step2.customReasonPlaceholder')}
+                maxLength={500}
+              />
+            </Input>
+          )}
         </VStack>
       </VStack>
       )}
