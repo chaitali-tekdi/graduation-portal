@@ -29,6 +29,9 @@ export const isIneligibleParticipant = (e: any): boolean => {
 };
 
 const CACHE_TTL_MS = 30_000;
+/** Largest page the Project Service returns (its pagination middleware silently caps `limit` at this) */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 50;
 let cache: { key: string; at: number; promise: Promise<LCItem[]> } | null = null;
 
 /** One LC from the account-search / mapped-LC row. No per-LC request: the count comes from the program-level overview. */
@@ -55,15 +58,24 @@ const toLcItem = (lc: any, assignedByLc: Map<string, number>, entitiesByLc: Map<
  * assignment data). Used only for the LC(s) whose participants are actually shown.
  */
 export const fetchLcParticipants = async (programId: string, lcId: string): Promise<any[]> => {
-  const res: any = await getMappedParticipantsForLC({
-    userId: lcId,
-    programId,
-    type: 'user',
-    page: 1,
-    limit: 500,
-    search: '',
-  });
-  return (res.result?.data || []).filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
+  // The Project Service caps every page at PAGE_SIZE rows (a larger `limit` is silently reduced), so read all pages
+  const all: any[] = [];
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const res: any = await getMappedParticipantsForLC({
+      userId: lcId,
+      programId,
+      type: 'user',
+      page,
+      limit: PAGE_SIZE,
+      search: '',
+    });
+    const rows = res.result?.data || [];
+    all.push(...rows);
+    // `total` is top-level on the entities endpoint (`count` is just this page)
+    const total = res.total ?? res.result?.total;
+    if (rows.length < PAGE_SIZE || (typeof total === 'number' && all.length >= total)) break;
+  }
+  return all.filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
 };
 
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {
@@ -106,13 +118,24 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
   const assignedByLc = new Map<string, number>();
   const entitiesByLc = new Map<string, any[]>();
   try {
-    const programRes = await getParticipants(programId, {
-      excludeMapped: false,
-      limit: Math.max(lcRows.length, 100),
-      userIds: lcRows.map((lc) => lc.id).filter(Boolean),
-      searchType: 'org_admin',
-    });
-    (programRes.result?.data || []).forEach((row: any) => {
+    const userIds = lcRows.map((lc) => lc.id).filter(Boolean);
+    // One request is NOT enough: the backend returns at most PAGE_SIZE Coaches per page, so Coaches past the first page
+    // would get no entities (count 0, participants missing from the table). Read every page.
+    const programRows: any[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const programRes = await getParticipants(programId, {
+        excludeMapped: false,
+        limit: PAGE_SIZE,
+        page,
+        userIds,
+        searchType: 'org_admin',
+      });
+      const rows = programRes.result?.data || [];
+      programRows.push(...rows);
+      const total = programRes.result?.total;
+      if (rows.length < PAGE_SIZE || (typeof total === 'number' && programRows.length >= total)) break;
+    }
+    programRows.forEach((row: any) => {
       const key = String(row.userId ?? row.userDetails?.id ?? row.id ?? '');
       if (key) {
         assignedByLc.set(key, Number(row.overview?.assigned ?? 0));

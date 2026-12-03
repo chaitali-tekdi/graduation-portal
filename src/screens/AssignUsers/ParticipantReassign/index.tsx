@@ -214,7 +214,9 @@ const ParticipantReassign = () => {
         return;
       }
       try {
-        const list = await loadLinkageChampions(programId, supervisorId);
+        // Always read fresh when the tab opens: assignments made elsewhere (e.g. Participant to LC) must show up
+        // immediately instead of waiting for the 30 s cache to expire
+        const list = await refreshLinkageChampions(programId, supervisorId);
         if (!cancelled) setLcs(list);
       } catch (error) {
         console.error('Error fetching linkage champions:', error);
