@@ -158,14 +158,13 @@ const ParticipantReassign = () => {
     },
     [supervisorId, t]
   );
-  // "From Current Linkage Champion" filter modal: Coaches in the logged-in user's scope (Admin: all, Supervisor: their
-  // mapped LCs) that have at least one eligible participant. Fetches the scope once and pages client-side.
+  // "From Current Linkage Champion" filter modal: every Coach in the logged-in user's scope (Admin: all, Supervisor: their
+  // mapped LCs), each with its actual assigned participant count (0 included). Fetches the scope once and pages
+  // client-side.
   const fetchLCsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const all = await fetchLCs({ page: 1, limit: 500, search }, filterByProvince, site);
-      // Only Coaches with at least one eligible assigned participant (Dropout / Deactivated / Not Eligible are
-      // already left out of the count). Applies to this filter only; the other LC lists show every Coach.
-      const rows = all.data.filter((r: any) => (r.count ?? 0) > 0);
+      const rows = all.data;
       return {
         data: rows.slice((page - 1) * limit, page * limit),
         total: rows.length,
@@ -367,11 +366,12 @@ const ParticipantReassign = () => {
     // Participants already with the target LC are not sent; everyone else goes in ONE request (one batch)
     const movable = toMove.filter((p) => p.currentLcId && p.currentLcId !== targetLcId);
     let succeeded = 0;
-    const skipped = toMove.length - movable.length;
-    let failed = skipped;
+    // "Already assigned" is not an error: those participants are skipped, not counted as failed
+    let alreadyAssigned = toMove.length - movable.length;
+    let failed = 0;
     const reasons = new Set<string>();
-    if (skipped) reasons.add(t('admin.assignUsers.participantReassign.reassignResult.alreadyAssigned'));
     const movedIds = new Set<string>();
+    const isAlreadyAssigned = (msg?: string | null) => /already assigned/i.test(msg || '');
     if (movable.length) {
       try {
         const res = await reassignParticipants({
@@ -380,18 +380,31 @@ const ParticipantReassign = () => {
           participants: movable.map((p) => ({ participantId: p.id, sourceLcId: p.currentLcId as string })),
         });
         succeeded += res.succeeded;
-        failed += res.failed;
+        let skippedByServer = 0;
         res.participants.forEach((p: { participantId: string; status: string; error?: string | null }) => {
           if (p.status === 'SUCCESS') movedIds.add(String(p.participantId));
+          else if (isAlreadyAssigned(p.error)) skippedByServer += 1;
           else if (p.error) reasons.add(p.error);
         });
+        alreadyAssigned += skippedByServer;
+        failed += Math.max(0, res.failed - skippedByServer);
       } catch (error: any) {
         const res = error?.data?.result ?? error?.data;
-        failed += typeof res?.failed === 'number' ? res.failed : movable.length;
+        const list: Array<{ error?: string }> = res?.participants || [];
+        const skippedByServer = list.filter((p) => isAlreadyAssigned(p.error)).length;
+        alreadyAssigned += skippedByServer;
+        failed += Math.max(0, (typeof res?.failed === 'number' ? res.failed : movable.length) - skippedByServer);
         succeeded += typeof res?.succeeded === 'number' ? res.succeeded : 0;
-        (res?.participants || []).forEach((p: { error?: string }) => p.error && reasons.add(p.error));
-        if (!res?.participants?.length && (error?.message || error?.data?.message)) reasons.add(error?.data?.message || error.message);
-        console.error('Participant reassignment failed:', error?.message || error);
+        list.forEach((p) => p.error && !isAlreadyAssigned(p.error) && reasons.add(p.error));
+        const msg = error?.data?.message || error?.message;
+        if (!list.length && msg) {
+          if (isAlreadyAssigned(msg)) {
+            // Whole request rejected only because everyone is already with the target LC
+            alreadyAssigned += failed;
+            failed = 0;
+          } else reasons.add(msg);
+        }
+        if (failed > 0) console.error('Participant reassignment failed:', error?.message || error);
       }
     }
 
@@ -411,15 +424,19 @@ const ParticipantReassign = () => {
       setFilterValues({});
       setResetKey((k) => k + 1);
     }
-    if (failed === 0) {
-      showToast(t(`${base}.success`).replace('{{count}}', String(succeeded)), 'success');
+    const skippedNote = alreadyAssigned > 0 ? t(`${base}.skippedNote`).replace('{{skipped}}', String(alreadyAssigned)) : '';
+    if (failed === 0 && succeeded === 0 && alreadyAssigned > 0) {
+      // Nothing to do: everyone is already with the selected Linkage Champion (not an error)
+      showToast(t(`${base}.allAlreadyAssigned`), 'warning');
+    } else if (failed === 0) {
+      showToast(t(`${base}.success`).replace('{{count}}', String(succeeded)) + skippedNote, 'success');
     } else if (succeeded > 0) {
       showToast(
-        t(`${base}.partial`).replace('{{succeeded}}', String(succeeded)).replace('{{failed}}', String(failed)),
+        t(`${base}.partial`).replace('{{succeeded}}', String(succeeded)).replace('{{failed}}', String(failed)) + skippedNote,
         'warning'
       );
     } else {
-      // Say why nothing moved (e.g. already with the destination LC) instead of a generic error
+      // Say why nothing moved instead of a generic error
       const reason = [...reasons].join('; ');
       showToast(reason ? t(`${base}.failedReason`).replace('{{reason}}', reason) : t(`${base}.failed`), 'error');
     }
