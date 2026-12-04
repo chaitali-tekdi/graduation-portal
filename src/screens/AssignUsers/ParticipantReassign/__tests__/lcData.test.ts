@@ -32,16 +32,12 @@ describe('loadLinkageChampions', () => {
     jest.clearAllMocks();
   });
 
-  it('reads every coach page, keeps eligible participants and drops inactive accounts', async () => {
+  it('reads every coach page, keeps eligible participants, drops excluded statuses, and makes no per-status account lookups', async () => {
     const page = (n: number, start: number) => ({
       result: { total: 150, data: Array.from({ length: n }, (_, i) => ({ id: `lc${start + i}`, name: `LC ${start + i}` })) },
     });
     getUsersList.mockImplementation(async (p: any) =>
-      p.status === 'INACTIVE'
-        ? { result: { data: [{ id: 'p3', status: 'INACTIVE' }] } }
-        : p.status
-        ? { result: { data: [] } }
-        : p.page === 1
+      p.page === 1
         ? page(100, 0)
         : page(50, 100)
     );
@@ -55,7 +51,7 @@ describe('loadLinkageChampions', () => {
             ? [
                 { userId: 'p1', name: 'A', status: 'ACTIVE' },
                 { userId: 'p2', name: 'B', status: 'NOT_ELIGIBLE' },
-                { userId: 'p3', name: 'C', status: 'ACTIVE' },
+                { userId: 'p3', name: 'C', status: 'DROPPED_OUT' },
                 { userId: 'p4', name: 'D', status: 'REASSIGNED' },
               ]
             : [],
@@ -68,5 +64,7 @@ describe('loadLinkageChampions', () => {
     const lc0 = lcs.find((l: any) => l.id === 'lc0');
     expect(lc0.participants.map((p: any) => p.userId)).toEqual(['p1']);
     expect(lc0.count).toBe(1);
+    // only the coach pages are requested: no account search for excluded statuses
+    expect(getUsersList.mock.calls.every(([p]: any[]) => !p.status && p.type === 'org_admin')).toBe(true);
   });
 });

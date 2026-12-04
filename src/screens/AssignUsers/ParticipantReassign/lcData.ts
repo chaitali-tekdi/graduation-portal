@@ -78,31 +78,6 @@ export const fetchLcParticipants = async (programId: string, lcId: string): Prom
   return all.filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
 };
 
-/**
- * The participant rows inside a program-user record carry no account status, so Inactive/Deactivated accounts are read
- * with an account search filtered by status (a handful of rows, instead of looking up every participant). A failed
- * read is skipped: those participants stay visible.
- */
-const fetchInactiveUserIds = async (): Promise<Set<string>> => {
-  const bad = new Set<string>();
-  await Promise.all(
-    ['INACTIVE', 'DEACTIVATED'].map(async (status) => {
-      for (let page = 1; page <= MAX_PAGES; page++) {
-        try {
-          const res: any = await getUsersList({ tenant_code: 'brac', type: 'user', status, page, limit: PAGE_SIZE });
-          const rows = res?.result?.data || [];
-          rows.forEach((u: any) => u?.id && bad.add(String(u.id)));
-          if (rows.length < PAGE_SIZE) break;
-        } catch (e) {
-          console.warn('Could not check participant account status', e);
-          break;
-        }
-      }
-    })
-  );
-  return bad;
-};
-
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {
   let lcRows: any[];
   if (supervisorId) {
@@ -160,7 +135,6 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
       const total = programRes.result?.total;
       if (rows.length < PAGE_SIZE || (typeof total === 'number' && programRows.length >= total)) break;
     }
-    const inactive = await fetchInactiveUserIds();
     programRows.forEach((row: any) => {
       const key = String(row.userId ?? row.userDetails?.id ?? row.id ?? '');
       if (key) {
@@ -169,7 +143,7 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
           key,
           // REASSIGNED entries are history of participants that moved to another LC
           Array.isArray(row.entities)
-            ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED' && !isIneligibleParticipant(e) && !inactive.has(String(e.userId)))
+            ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED' && !isIneligibleParticipant(e))
             : []
         );
       }
