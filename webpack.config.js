@@ -311,7 +311,7 @@ module.exports = (env = {}, argv = {}) => {
         publicPath: '/',
       },
       compress: true,
-      port: 3008,
+      port: 3009,
       hot: true,
       historyApiFallback: true,
       // Local stand-in for the gateway that serves the backend under /api: the Interface service has no /api prefix,

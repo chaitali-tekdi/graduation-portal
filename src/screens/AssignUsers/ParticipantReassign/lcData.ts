@@ -1,4 +1,6 @@
 import { getUsersList } from '../../../services/usersService';
+import api from '../../../services/api';
+import { API_ENDPOINTS } from '../../../services/apiEndpoints';
 import { getMappedParticipantsForLC, getParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
 
 export type LCItem = {
@@ -13,7 +15,7 @@ export type LCItem = {
 };
 
 /**
- * Dropped-out or deactivated participants are not eligible for reassignment: hidden from every list and count.
+ * Only Deactivated, Inactive and Not Eligible participants are excluded from reassignment lists and counts.
  * Display-only; assignments and records are never changed. `status` is the participant status, `userDetails.status`
  * the account status.
  */
@@ -22,8 +24,7 @@ export const isIneligibleParticipant = (e: any): boolean => {
   const st = norm(e?.status);
   const acct = norm(e?.userDetails?.status ?? e?.accountUserStatus);
   return (
-    st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
-    st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
+    st === 'DEACTIVATED' || st === 'INACTIVE' || st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
     acct === 'INACTIVE' || acct === 'DEACTIVATED'
   );
 };
@@ -78,6 +79,36 @@ export const fetchLcParticipants = async (programId: string, lcId: string): Prom
   return all.filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
 };
 
+/**
+ * The participant rows inside a program-user record carry no account status, so Inactive/Deactivated accounts are found
+ * with one bulk account search (type=all, by user ids). A failed page is skipped: those participants stay visible.
+ */
+const fetchInactiveUserIds = async (userIds: string[]): Promise<Set<string>> => {
+  const bad = new Set<string>();
+  const chunks: string[][] = [];
+  for (let i = 0; i < userIds.length; i += 100) chunks.push(userIds.slice(i, i + 100));
+  let next = 0;
+  const worker = async () => {
+    while (next < chunks.length) {
+      const ids = chunks[next++];
+      try {
+        const res: any = await api.post(
+          `${API_ENDPOINTS.USERS_LIST}?tenant_code=brac&type=all&page=1&limit=100`,
+          { user_ids: ids }
+        );
+        (res?.data?.result?.data || res?.result?.data || []).forEach((u: any) => {
+          const st = String(u?.status ?? '').toUpperCase();
+          if (st === 'INACTIVE' || st === 'DEACTIVATED') bad.add(String(u.id));
+        });
+      } catch (e) {
+        console.warn('Could not check participant account status', e);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return bad;
+};
+
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {
   let lcRows: any[];
   if (supervisorId) {
@@ -101,6 +132,7 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
     lcRows = [];
     for (let page = 1; page <= 20; page++) {
       const lcResponse = await getUsersList({
+        tenant_code: 'brac', // explicit: getUsersList's default reads `process`, which does not exist in the browser
         type: 'org_admin',
         role: 'org_admin',
         page,
@@ -134,6 +166,11 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
       const total = programRes.result?.total;
       if (rows.length < PAGE_SIZE || (typeof total === 'number' && programRows.length >= total)) break;
     }
+    const allIds = new Set<string>();
+    programRows.forEach((row: any) =>
+      (Array.isArray(row.entities) ? row.entities : []).forEach((e: any) => e?.userId && allIds.add(String(e.userId)))
+    );
+    const inactive = allIds.size ? await fetchInactiveUserIds([...allIds]) : new Set<string>();
     programRows.forEach((row: any) => {
       const key = String(row.userId ?? row.userDetails?.id ?? row.id ?? '');
       if (key) {
@@ -142,7 +179,7 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
           key,
           // REASSIGNED entries are history of participants that moved to another LC
           Array.isArray(row.entities)
-            ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED' && !isIneligibleParticipant(e))
+            ? row.entities.filter((e: any) => e?.status !== 'REASSIGNED' && !isIneligibleParticipant(e) && !inactive.has(String(e.userId)))
             : []
         );
       }

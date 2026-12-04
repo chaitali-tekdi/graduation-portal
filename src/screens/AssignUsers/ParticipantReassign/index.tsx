@@ -94,36 +94,59 @@ const ParticipantReassign = () => {
       const isAll = (v: any) => !v || String(v).startsWith('all-');
       let rows: any[];
       let count: number | undefined;
+      // The backend caps a page at 100 rows and silently ignores a larger `limit`: read several pages when asked for more
+      const SERVER_PAGE = 100;
+      const readRows = async (
+        read: (p: number, size: number) => Promise<{ rows: any[]; total?: number }>
+      ): Promise<{ rows: any[]; total?: number }> => {
+        if (limit <= SERVER_PAGE) return read(page, limit);
+        const all: any[] = [];
+        let total: number | undefined;
+        for (let p = 1; all.length < limit; p++) {
+          const r = await read(p, SERVER_PAGE);
+          all.push(...r.rows);
+          total = r.total ?? total;
+          if (r.rows.length < SERVER_PAGE || (typeof total === 'number' && all.length >= total)) break;
+        }
+        return { rows: all.slice(0, limit), total };
+      };
       if (supervisorId) {
         // Supervisor / tenant admin: only the LCs mapped to them (same call Assign Users makes)
         // @ts-ignore - injected by webpack DefinePlugin / available in React Native
         const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
-        const res = await getMappedLCsForSupervisor({
-          userId: supervisorId,
-          programId,
-          type: 'org_admin',
-          page,
-          limit,
-          search: search || '',
+        const res = await readRows(async (p, size) => {
+          const r: any = await getMappedLCsForSupervisor({
+            userId: supervisorId,
+            programId,
+            type: 'org_admin',
+            page: p,
+            limit: size,
+            search: search || '',
+          });
+          return { rows: r.result?.data || [], total: r.result?.total ?? r.result?.count ?? r.total };
         });
-        rows = (res.result?.data || []).map((r: any) => ({
+        rows = res.rows.map((r: any) => ({
           ...r,
           id: r.userId || r.userDetails?.id,
           name: r.name || r.userDetails?.name,
         }));
-        count = res.result?.total ?? res.result?.count ?? res.total;
+        count = res.total;
       } else {
-        const res = await getUsersList({
-          type: 'org_admin',
-          role: 'org_admin',
-          page,
-          limit,
-          search: search || undefined,
-          province: isAll(filterByProvince) ? undefined : String(filterByProvince),
-          site: isAll(site) ? undefined : String(site),
+        const res = await readRows(async (p, size) => {
+          const r: any = await getUsersList({
+            tenant_code: 'brac', // explicit: getUsersList's default reads `process`, which does not exist in the browser
+            type: 'org_admin',
+            role: 'org_admin',
+            page: p,
+            limit: size,
+            search: search || undefined,
+            province: isAll(filterByProvince) ? undefined : String(filterByProvince),
+            site: isAll(site) ? undefined : String(site),
+          });
+          return { rows: r.result?.data || [], total: r.result?.total ?? r.result?.count };
         });
-        rows = res.result?.data || [];
-        count = res.result?.total ?? res.result?.count;
+        rows = res.rows;
+        count = res.total;
       }
       // Same label + active-participant count as the Select Destination LC modal: counts come from the shared,
       // cached LC list (no extra requests)
@@ -162,7 +185,7 @@ const ParticipantReassign = () => {
   // client-side.
   const fetchLCsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
-      const all = await fetchLCs({ page: 1, limit: 500, search }, filterByProvince, site);
+      const all = await fetchLCs({ page: 1, limit: 2000, search }, filterByProvince, site);
       // Hide Coaches with 0 assigned participants
       const rows = all.data.filter((r: any) => (r.count ?? 0) > 0);
       return {
