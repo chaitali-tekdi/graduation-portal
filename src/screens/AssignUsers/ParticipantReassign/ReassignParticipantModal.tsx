@@ -376,7 +376,7 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
                 color="$textForeground"
                 placeholderTextColor="$text500"
                 placeholder={t('admin.assignUsers.participantReassign.step2.customReasonPlaceholder')}
-                maxLength={500}
+                maxLength={100}
               />
             </Input>
           )}

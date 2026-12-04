@@ -311,7 +311,7 @@ module.exports = (env = {}, argv = {}) => {
         publicPath: '/',
       },
       compress: true,
-      port: 3008,
+      port: 3000,
       hot: true,
       historyApiFallback: true,
       client: {
