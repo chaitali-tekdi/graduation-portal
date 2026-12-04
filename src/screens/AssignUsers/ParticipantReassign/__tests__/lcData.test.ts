@@ -6,7 +6,6 @@ jest.mock('../../../../services/assignUsersService', () => ({
   getParticipants: jest.fn(),
   getMappedLCsForSupervisor: jest.fn(),
 }));
-jest.mock('../../../../services/api', () => ({ __esModule: true, default: { post: jest.fn() } }));
 
 describe('isIneligibleParticipant', () => {
   it.each(['DEACTIVATED', 'Inactive', 'not eligible', 'NOT-ELIGIBLE', 'ineligible'])('excludes status %s', (status) => {
@@ -15,7 +14,10 @@ describe('isIneligibleParticipant', () => {
   it.each(['INACTIVE', 'DEACTIVATED'])('excludes account status %s', (s) => {
     expect(isIneligibleParticipant({ status: 'ACTIVE', userDetails: { status: s } })).toBe(true);
   });
-  it.each(['ACTIVE', 'DROPPED_OUT', 'ENROLLED', undefined])('keeps status %s', (status) => {
+  it.each(['DROPPED_OUT', 'Dropout'])('excludes status %s', (status) => {
+    expect(isIneligibleParticipant({ status })).toBe(true);
+  });
+  it.each(['ACTIVE', 'ENROLLED', undefined])('keeps status %s', (status) => {
     expect(isIneligibleParticipant({ status })).toBe(false);
   });
 });
@@ -23,7 +25,6 @@ describe('isIneligibleParticipant', () => {
 describe('loadLinkageChampions', () => {
   const { getUsersList } = require('../../../../services/usersService');
   const { getParticipants } = require('../../../../services/assignUsersService');
-  const api = require('../../../../services/api').default;
   const { loadLinkageChampions, invalidateLinkageChampions } = require('../lcData');
 
   beforeEach(() => {
@@ -35,7 +36,15 @@ describe('loadLinkageChampions', () => {
     const page = (n: number, start: number) => ({
       result: { total: 150, data: Array.from({ length: n }, (_, i) => ({ id: `lc${start + i}`, name: `LC ${start + i}` })) },
     });
-    getUsersList.mockResolvedValueOnce(page(100, 0)).mockResolvedValueOnce(page(50, 100));
+    getUsersList.mockImplementation(async (p: any) =>
+      p.status === 'INACTIVE'
+        ? { result: { data: [{ id: 'p3', status: 'INACTIVE' }] } }
+        : p.status
+        ? { result: { data: [] } }
+        : p.page === 1
+        ? page(100, 0)
+        : page(50, 100)
+    );
     getParticipants.mockImplementation(async (_p: string, { userIds, page: pg }: any) => ({
       result: {
         total: userIds.length,
@@ -53,7 +62,6 @@ describe('loadLinkageChampions', () => {
         })) : [],
       },
     }));
-    api.post.mockResolvedValue({ data: { result: { data: [{ id: 'p3', status: 'INACTIVE' }] } } });
 
     const lcs = await loadLinkageChampions('prog');
     expect(lcs).toHaveLength(150);

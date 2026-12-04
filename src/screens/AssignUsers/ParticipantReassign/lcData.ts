@@ -1,6 +1,4 @@
 import { getUsersList } from '../../../services/usersService';
-import api from '../../../services/api';
-import { API_ENDPOINTS } from '../../../services/apiEndpoints';
 import { getMappedParticipantsForLC, getParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
 
 export type LCItem = {
@@ -15,7 +13,7 @@ export type LCItem = {
 };
 
 /**
- * Only Deactivated, Inactive and Not Eligible participants are excluded from reassignment lists and counts.
+ * Dropout, Deactivated, Inactive and Not Eligible participants are excluded from reassignment lists and counts.
  * Display-only; assignments and records are never changed. `status` is the participant status, `userDetails.status`
  * the account status.
  */
@@ -24,7 +22,8 @@ export const isIneligibleParticipant = (e: any): boolean => {
   const st = norm(e?.status);
   const acct = norm(e?.userDetails?.status ?? e?.accountUserStatus);
   return (
-    st === 'DEACTIVATED' || st === 'INACTIVE' || st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
+    st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
+    st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
     acct === 'INACTIVE' || acct === 'DEACTIVATED'
   );
 };
@@ -80,32 +79,27 @@ export const fetchLcParticipants = async (programId: string, lcId: string): Prom
 };
 
 /**
- * The participant rows inside a program-user record carry no account status, so Inactive/Deactivated accounts are found
- * with one bulk account search (type=all, by user ids). A failed page is skipped: those participants stay visible.
+ * The participant rows inside a program-user record carry no account status, so Inactive/Deactivated accounts are read
+ * with an account search filtered by status (a handful of rows, instead of looking up every participant). A failed
+ * read is skipped: those participants stay visible.
  */
-const fetchInactiveUserIds = async (userIds: string[]): Promise<Set<string>> => {
+const fetchInactiveUserIds = async (): Promise<Set<string>> => {
   const bad = new Set<string>();
-  const chunks: string[][] = [];
-  for (let i = 0; i < userIds.length; i += 100) chunks.push(userIds.slice(i, i + 100));
-  let next = 0;
-  const worker = async () => {
-    while (next < chunks.length) {
-      const ids = chunks[next++];
-      try {
-        const res: any = await api.post(
-          `${API_ENDPOINTS.USERS_LIST}?tenant_code=brac&type=all&page=1&limit=100`,
-          { user_ids: ids }
-        );
-        (res?.data?.result?.data || res?.result?.data || []).forEach((u: any) => {
-          const st = String(u?.status ?? '').toUpperCase();
-          if (st === 'INACTIVE' || st === 'DEACTIVATED') bad.add(String(u.id));
-        });
-      } catch (e) {
-        console.warn('Could not check participant account status', e);
+  await Promise.all(
+    ['INACTIVE', 'DEACTIVATED'].map(async (status) => {
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        try {
+          const res: any = await getUsersList({ tenant_code: 'brac', type: 'user', status, page, limit: PAGE_SIZE });
+          const rows = res?.result?.data || [];
+          rows.forEach((u: any) => u?.id && bad.add(String(u.id)));
+          if (rows.length < PAGE_SIZE) break;
+        } catch (e) {
+          console.warn('Could not check participant account status', e);
+          break;
+        }
       }
-    }
-  };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+    })
+  );
   return bad;
 };
 
@@ -166,11 +160,7 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
       const total = programRes.result?.total;
       if (rows.length < PAGE_SIZE || (typeof total === 'number' && programRows.length >= total)) break;
     }
-    const allIds = new Set<string>();
-    programRows.forEach((row: any) =>
-      (Array.isArray(row.entities) ? row.entities : []).forEach((e: any) => e?.userId && allIds.add(String(e.userId)))
-    );
-    const inactive = allIds.size ? await fetchInactiveUserIds([...allIds]) : new Set<string>();
+    const inactive = await fetchInactiveUserIds();
     programRows.forEach((row: any) => {
       const key = String(row.userId ?? row.userDetails?.id ?? row.id ?? '');
       if (key) {
