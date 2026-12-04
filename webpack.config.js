@@ -311,19 +311,9 @@ module.exports = (env = {}, argv = {}) => {
         publicPath: '/',
       },
       compress: true,
-      port: 3009,
+      port: 3000,
       hot: true,
       historyApiFallback: true,
-      // Local stand-in for the gateway that serves the backend under /api: the Interface service has no /api prefix,
-      // so strip it here (set API_BASE_URL to this dev server's own origin, e.g. http://localhost:3008)
-      proxy: [
-        {
-          context: ['/api'],
-          target: process.env.API_PROXY_TARGET || 'http://localhost:3567',
-          pathRewrite: { '^/api': '' },
-          proxyTimeout: 60000, // reassignment waits up to 20s for the consumer
-        },
-      ],
       client: {
         overlay: {
           errors: true,

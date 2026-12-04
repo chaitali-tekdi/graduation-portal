@@ -159,17 +159,6 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
 export const formatLcCount = (count: number, t: (key: string) => string): string =>
   t('admin.assignUsers.participantReassign.assignedCount').replace('{{count}}', String(count));
 
-/** The one LC label used by every LC modal: "Name — Site (N active participants)" (no site: "Name (N active participants)") */
-export const formatLcLabel = (lc: Pick<LCItem, 'name' | 'site' | 'count'>, t: (key: string) => string): string =>
-  t(
-    lc.site
-      ? 'admin.assignUsers.participantReassign.step2.lcOption'
-      : 'admin.assignUsers.participantReassign.step2.lcOptionNoSite'
-  )
-    .replace('{{name}}', lc.name)
-    .replace('{{site}}', lc.site)
-    .replace('{{count}}', String(lc.count));
-
 /** Drop the shared LC cache so the next load reflects the latest assignment counts. */
 export const invalidateLinkageChampions = () => {
   cache = null;
