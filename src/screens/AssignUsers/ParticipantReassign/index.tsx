@@ -114,7 +114,6 @@ const ParticipantReassign = () => {
         count = res.result?.total ?? res.result?.count ?? res.total;
       } else {
         const res = await getUsersList({
-          tenant_code: 'brac',
           type: 'org_admin',
           role: 'org_admin',
           page,
@@ -370,6 +369,8 @@ const ParticipantReassign = () => {
     // "Already assigned" is not an error: those participants are skipped, not counted as failed
     let alreadyAssigned = toMove.length - movable.length;
     let failed = 0;
+    // Still queued on the server (HTTP 202): not failed, they may still be moved
+    let pending = 0;
     const reasons = new Set<string>();
     const movedIds = new Set<string>();
     const isAlreadyAssigned = (msg?: string | null) => /already assigned/i.test(msg || '');
@@ -381,6 +382,7 @@ const ParticipantReassign = () => {
           participants: movable.map((p) => ({ participantId: p.id, sourceLcId: p.currentLcId as string })),
         });
         succeeded += res.succeeded;
+        pending += res.pending ?? 0;
         let skippedByServer = 0;
         res.participants.forEach((p: { participantId: string; status: string; error?: string | null }) => {
           if (p.status === 'SUCCESS') movedIds.add(String(p.participantId));
@@ -410,7 +412,7 @@ const ParticipantReassign = () => {
     }
 
     const base = 'admin.assignUsers.participantReassign.reassignResult';
-    if (succeeded > 0) {
+    if (succeeded > 0 || pending > 0) {
       // Re-read the LCs (counts + who is mapped to whom) with the same bulk call used on open; the table derives from it
       try {
         // @ts-ignore - injected by webpack DefinePlugin / available in React Native
@@ -426,7 +428,16 @@ const ParticipantReassign = () => {
       setResetKey((k) => k + 1);
     }
     const skippedNote = alreadyAssigned > 0 ? t(`${base}.skippedNote`).replace('{{skipped}}', String(alreadyAssigned)) : '';
-    if (failed === 0 && succeeded === 0 && alreadyAssigned > 0) {
+    if (pending > 0) {
+      // The consumer has not finished: say so instead of reporting a failure; the lists were refreshed above
+      showToast(
+        t(`${base}.processing`)
+          .replace('{{pending}}', String(pending))
+          .replace('{{succeeded}}', String(succeeded))
+          .replace('{{failed}}', String(failed)),
+        'warning'
+      );
+    } else if (failed === 0 && succeeded === 0 && alreadyAssigned > 0) {
       // Nothing to do: everyone is already with the selected Linkage Champion (not an error)
       showToast(t(`${base}.allAlreadyAssigned`), 'warning');
     } else if (failed === 0) {

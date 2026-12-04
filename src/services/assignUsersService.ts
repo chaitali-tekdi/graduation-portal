@@ -434,13 +434,15 @@ export interface ReassignParticipantsResult {
   total: number;
   succeeded: number;
   failed: number;
-  participants: Array<{ participantId: string; status: 'SUCCESS' | 'FAILED'; error?: string | null }>;
+  /** Still queued when the API answered (HTTP 202): not failed, the consumer may still move them */
+  pending?: number;
+  participants: Array<{ participantId: string; status: 'SUCCESS' | 'FAILED' | 'INITIATED'; error?: string | null }>;
 }
 
 /**
  * Reassign participants from one Linkage Champion to another. The utility service publishes a Kafka event and a
  * consumer does the move; the API normally answers with the final result (it waits for the consumer; on 202 the
- * participants still processing are reported as not moved).
+ * participants still processing come back as `pending`, neither moved nor failed).
  * Resolves with the per-participant result. When every participant fails the API answers 409 and the
  * same result is on the thrown error's `data`.
  */
@@ -465,20 +467,18 @@ export const reassignParticipants = async (payload: {
   const result = response.data.result;
   if (result.status !== 'processing') return result;
 
-  // Still queued when the API answered (202): the rows not finished yet are reported as not moved
+  // Still queued when the API answered (202): rows not finished yet are reported as pending, not as failed
   const participants = result.participants.map((r: any) => ({
     participantId: String(r.participantId),
-    status: r.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
-    error: r.status === 'INITIATED' ? 'Reassignment is still processing' : r.error,
+    status: r.status === 'SUCCESS' || r.status === 'FAILED' ? r.status : 'INITIATED',
+    error: r.error,
   })) as ReassignParticipantsResult['participants'];
-  const succeeded = participants.filter((p) => p.status === 'SUCCESS').length;
-  const summary = {
+  return {
     batchId: result.batchId,
     total: participants.length,
-    succeeded,
-    failed: participants.length - succeeded,
+    succeeded: participants.filter((p) => p.status === 'SUCCESS').length,
+    failed: participants.filter((p) => p.status === 'FAILED').length,
+    pending: participants.filter((p) => p.status === 'INITIATED').length,
     participants,
   };
-  if (!succeeded) throw Object.assign(new Error('REASSIGNMENT_FAILED'), { data: { result: summary } });
-  return summary;
 };

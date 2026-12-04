@@ -1555,6 +1555,7 @@
           "success": "{{count}} participant(s) reassigned successfully",
           "partial": "{{succeeded}} participant(s) reassigned, {{failed}} failed",
           "failed": "Reassignment failed. No participants were moved.",
+          "processing": "Reassignment is still processing for {{pending}} participant(s) ({{succeeded}} moved, {{failed}} failed). Refresh in a moment to see the result.",
           "failedReason": "No participants were moved: {{reason}}",
           "alreadyAssigned": "Participant is already assigned to the selected Linkage Champion",
           "allAlreadyAssigned": "Already assigned: the selected participant(s) are already with this Linkage Champion. No changes were made.",

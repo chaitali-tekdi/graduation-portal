@@ -101,7 +101,6 @@ const fetchLinkageChampions = async (programId: string, supervisorId?: string): 
     lcRows = [];
     for (let page = 1; page <= 20; page++) {
       const lcResponse = await getUsersList({
-        tenant_code: 'brac',
         type: 'org_admin',
         role: 'org_admin',
         page,
