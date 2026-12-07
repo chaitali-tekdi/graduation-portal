@@ -45,6 +45,7 @@ const SessionDetailsScreen = lazyScreen(() => import('../screens/SessionsSupport
 const RequestDetailsScreen = lazyScreen(() => import('../screens/SessionsSupport/RequestDetails'));
 const TemplateManagementScreen = lazyScreen(() => import('../screens/TemplateManagement'));
 const TemplateDetailScreen = lazyScreen(() => import('../screens/TemplateManagement/TemplateDetail'));
+const ProvincesSitesScreen = lazyScreen(() => import('../screens/ProvincesSites'));
 const CsvImportTemplates = lazyScreen(() => import('../screens/CsvImportTemplates'));
 const PasswordPolicy = lazyScreen(() => import('../screens/PasswordPolicy'));
 const AuditLogScreen = lazyScreen(() => import('../screens/AuditLog'));
@@ -136,6 +137,11 @@ const getAccessPages = (
           name: 'template-detail',
           path: '/template-management/:templateId',
           component: TemplateDetailScreen,
+        },
+        {
+          name: 'provinces-sites',
+          path: '/provinces-sites',
+          component: ProvincesSitesScreen,
         },
         {
           name: 'csv-templates',

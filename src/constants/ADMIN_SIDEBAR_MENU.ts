@@ -118,6 +118,13 @@ export const MAIN_MENU_ITEMS: SidebarMenuItem[] = [
     icon: 'FileText', // Lucide icon name
     route: 'template-management',
   },
+  // Shown only to the admin role (filtered in Sidebar)
+  {
+    key: 'provinces-sites',
+    label: 'admin.menu.provincesAndSites',
+    icon: 'MapPin', // Lucide icon name
+    route: 'provinces-sites',
+  },
   // {
   //   key: 'audit-log',
   //   label: 'admin.menu.auditLog',

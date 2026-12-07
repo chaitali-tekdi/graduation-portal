@@ -35,6 +35,8 @@ export const API_ENDPOINTS = {
   CHANGE_REQUESTS_DECISION: `${prefix}/project/v1/changeRequests/decision`,
   USER_ROLES_LIST: `${prefix}/user/v1/user-role/list`,  // Fetch available user roles for dynamic filter
   ENTITY_TYPES_LIST: `${prefix}/entity-management/v1/entityTypes/list`,  // Fetch entity types (province, district, etc.)
+  ENTITIES_FIND: `${prefix}/entity-management/v1/entities/find`,  // Find entities by query (used by Provinces & Sites admin listing)
+  ENTITY_ADD: `${prefix}/entity-management/v1/entities/add`,  // Create a province / site (?type=province|site)
   ENTITIES_BY_TYPE: `${prefix}/entity-management/v1/entities/listByEntityType`,  // Fetch entities by type (e.g., provinces)
   USERS_LIST: `${prefix}/user/v1/account/search`,  // Search users for user management
   DEACTIVATE_USER: `${prefix}/user/v1/admin/deactivateUser`,

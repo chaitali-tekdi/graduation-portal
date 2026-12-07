@@ -68,7 +68,8 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({
         : MAIN_MENU_ITEMS.filter(
             item =>
               (item.key !== 'review-requests' || isTenantAdmin) &&
-              (item.key !== 'template-management' || isAdmin),
+              (item.key !== 'template-management' || isAdmin) &&
+              (item.key !== 'provinces-sites' || isAdmin),
           ),
     [isTenantAdmin, isReportManager, isAdmin],
   );
