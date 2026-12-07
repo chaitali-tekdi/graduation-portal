@@ -32,6 +32,7 @@ interface TableRowProps<T> {
   onRowClick?: (item: T) => void;
   minWidth?: number;
   isLast?: boolean;
+  _row?: any; // Optional style overrides for the row (e.g. compact padding)
 }
 
 interface CardLayoutRow<T> {
@@ -221,6 +222,7 @@ const TableRow = <T,>({
   onRowClick,
   minWidth,
   isLast = false,
+  _row,
 }: TableRowProps<T>) => {
   // Only wrap in Pressable if onRowClick is provided
   return (
@@ -231,6 +233,7 @@ const TableRow = <T,>({
         {...styles.tableRow}
         borderBottomWidth={isLast ? styles.tableRowLast.borderBottomWidth : styles.tableRowNotLast.borderBottomWidth}
         minWidth={minWidth}
+        {..._row}
       >
         {columns.map(column => (
           <Box
@@ -583,6 +586,7 @@ const DataTable = <T,>({
             onRowClick={onRowClick}
             minWidth={minTableWidth}
             isLast={index === paginationConfig.paginatedData.length - 1}
+            _row={_css?._row}
           />
         ))}
       </Box>

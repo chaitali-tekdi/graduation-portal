@@ -155,6 +155,7 @@ export interface ModalProps extends Omit<ComponentProps<typeof GluestackModalTyp
   contentProps?: any; // Additional props for ModalContent
   bodyProps?: any; // Additional props for ModalBody
   headerProps?: any; // Additional props for ModalHeader
+  footerProps?: any; // Additional props for ModalFooter
 }
 
 export type ToastPlacement =

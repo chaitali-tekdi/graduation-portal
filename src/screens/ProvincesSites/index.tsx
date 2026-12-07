@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { VStack, HStack, Box, Text, Button, ButtonIcon, ButtonText, useAlert } from '@ui';
+import { VStack, HStack, Text, Button, ButtonIcon, ButtonText, useAlert } from '@ui';
 import { LucideIcon } from '@ui/index';
 import TitleHeader from '@components/TitleHeader';
 import FilterButton from '@components/Filter';
@@ -9,28 +9,54 @@ import NotFound from '@components/NotFound';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useAuth } from '@contexts/AuthContext';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
-import { ColumnDef } from '@app-types/components';
-import { StatusBadge } from '../TemplateManagement/TemplatesTableConfig';
 import { templateManagementStyles as styles } from '../TemplateManagement/Styles';
 import {
-  CreateProvinceInput,
-  CreateSiteInput,
   ProvinceRow,
   SiteRow,
   createProvince,
   createSite,
-  getProvinceRows,
-  getSiteRows,
+  deleteLocation,
+  getLocations,
+  updateProvince,
+  updateSite,
 } from '../../services/locationService';
-import AddProvinceModal from './AddProvinceModal';
-import AddSiteModal from './AddSiteModal';
+import ProvinceModal, { ModalMode, ProvinceFormValues } from './ProvinceModal';
+import SiteModal, { SiteFormValues } from './SiteModal';
+import DeleteLocationModal, { DeleteTarget } from './DeleteLocationModal';
+import { getProvinceColumns, getSiteColumns } from './TableConfig';
 
 type TabKey = 'provinces' | 'sites';
 
 const ALL_STATUS = 'all-status';
 const ALL_PROVINCES = 'all-provinces';
 
-const cellText = { ...TYPOGRAPHY.paragraph, fontSize: '$sm', color: '$textForeground' } as const;
+// Compact rows with subtle separators (overrides DataTable's roomier defaults)
+const tableCss = {
+  _row: { py: '$2.5', px: '$4' },
+  _header: { _tableHeader: { py: '$3', borderBottomWidth: 1 } },
+};
+
+const tablePagination = {
+  enabled: true,
+  pageSize: 10,
+  showPageSizeSelector: true,
+  pageSizeOptions: [10, 25, 50, 100],
+  maxPageNumbers: 5,
+};
+
+// Compact underline tabs; the active/inactive colours come from TabButton itself
+const tabContainer = {
+  paddingHorizontal: '$4',
+  paddingVertical: '$2.5',
+  borderBottomWidth: 3,
+  $web: { cursor: 'pointer', transition: 'background-color 0.15s ease, border-color 0.15s ease' },
+};
+
+interface ModalState {
+  kind: 'province' | 'site';
+  mode: ModalMode;
+  id?: string;
+}
 
 const ProvincesSitesScreen = () => {
   const { t } = useLanguage();
@@ -44,14 +70,14 @@ const ProvincesSitesScreen = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [filters, setFilters] = useState<Record<string, any>>({});
-  const [isProvinceModalOpen, setProvinceModalOpen] = useState(false);
-  const [isSiteModalOpen, setSiteModalOpen] = useState(false);
+  const [modal, setModal] = useState<ModalState | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
     setLoadError(false);
     try {
-      const [provinceRows, siteRows] = await Promise.all([getProvinceRows(), getSiteRows()]);
+      const { provinces: provinceRows, sites: siteRows } = await getLocations();
       setProvinces(provinceRows);
       setSites(siteRows);
     } catch {
@@ -71,35 +97,74 @@ const ProvincesSitesScreen = () => {
     setFilters({});
   }, []);
 
-  const handleCreateProvince = useCallback(
-    async (data: CreateProvinceInput) => {
-      try {
-        await createProvince(data);
-        showAlert('success', t('admin.locations.provinceCreated', 'Province created successfully.'));
-        setProvinceModalOpen(false);
-        await loadData();
-      } catch (error: any) {
-        showAlert('error', error?.message || t('admin.locations.createError', 'Could not save. Please try again.'));
-      }
-    },
-    // showAlert/t are not memoized by their hooks; see ReviewRequests for the same note
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loadData],
-  );
+  const closeModal = useCallback(() => setModal(null), []);
 
-  const handleCreateSite = useCallback(
-    async (data: CreateSiteInput) => {
-      try {
-        await createSite(data);
-        showAlert('success', t('admin.locations.siteCreated', 'Site created successfully.'));
-        setSiteModalOpen(false);
-        await loadData();
-      } catch (error: any) {
-        showAlert('error', error?.message || t('admin.locations.createError', 'Could not save. Please try again.'));
+  // Errors are surfaced as alerts, except duplicate-code which the modal shows inline (rethrown)
+  const runSave = async (action: () => Promise<unknown>, successMessage: string) => {
+    try {
+      await action();
+    } catch (error: any) {
+      if (error?.code !== 'DUPLICATE_CODE') {
+        showAlert('error', error?.message || t('admin.locations.saveError', 'Could not save. Please try again.'));
       }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [loadData],
+      throw error;
+    }
+    showAlert('success', successMessage);
+    setModal(null);
+    await loadData();
+  };
+
+  const handleSaveProvince = (values: ProvinceFormValues) =>
+    modal?.mode === 'edit' && modal.id
+      ? runSave(
+          () => updateProvince(modal.id as string, { name: values.name, description: values.description }),
+          t('admin.locations.provinceUpdated', 'Province updated successfully.'),
+        )
+      : runSave(() => createProvince(values), t('admin.locations.provinceCreated', 'Province created successfully.'));
+
+  const handleSaveSite = (values: SiteFormValues) =>
+    modal?.mode === 'edit' && modal.id
+      ? runSave(
+          () =>
+            updateSite(modal.id as string, { name: values.name, status: values.status, address: values.address }),
+          t('admin.locations.siteUpdated', 'Site updated successfully.'),
+        )
+      : runSave(() => createSite(values), t('admin.locations.siteCreated', 'Site created successfully.'));
+
+  const handleDelete = async (target: DeleteTarget) => {
+    try {
+      await deleteLocation(target.id);
+      showAlert(
+        'success',
+        target.kind === 'site'
+          ? t('admin.locations.siteDeleted', 'Site deleted successfully.')
+          : t('admin.locations.provinceDeleted', 'Province deleted successfully.'),
+      );
+      setDeleteTarget(null);
+      await loadData();
+    } catch (error: any) {
+      showAlert('error', error?.message || t('admin.locations.deleteError', 'Could not delete. Please try again.'));
+    }
+  };
+
+  const provinceColumns = useMemo(
+    () =>
+      getProvinceColumns({
+        onView: row => setModal({ kind: 'province', mode: 'view', id: row.id }),
+        onEdit: row => setModal({ kind: 'province', mode: 'edit', id: row.id }),
+        onDelete: row =>
+          setDeleteTarget({ kind: 'province', id: row.id, name: row.name, totalSites: row.totalSites }),
+      }),
+    [],
+  );
+  const siteColumns = useMemo(
+    () =>
+      getSiteColumns({
+        onView: row => setModal({ kind: 'site', mode: 'view', id: row.id }),
+        onEdit: row => setModal({ kind: 'site', mode: 'edit', id: row.id }),
+        onDelete: row => setDeleteTarget({ kind: 'site', id: row.id, name: row.name }),
+      }),
+    [],
   );
 
   const statusFilter = useMemo(
@@ -167,74 +232,6 @@ const ProvincesSitesScreen = () => {
     [sites, filters],
   );
 
-  const provinceColumns: ColumnDef<ProvinceRow>[] = useMemo(
-    () => [
-      {
-        key: 'name',
-        label: 'admin.locations.provinceName',
-        flex: 2,
-        render: row => <Text {...cellText}>{row.name}</Text>,
-        mobileConfig: { leftRank: 1, showLabel: false },
-      },
-      {
-        key: 'code',
-        label: 'admin.locations.code',
-        flex: 1,
-        render: row => <Text {...cellText}>{row.code}</Text>,
-        mobileConfig: { leftRank: 2, showLabel: true },
-      },
-      {
-        key: 'totalSites',
-        label: 'admin.locations.totalSites',
-        flex: 1,
-        render: row => <Text {...cellText}>{row.totalSites}</Text>,
-        mobileConfig: { leftRank: 3, showLabel: true },
-      },
-      {
-        key: 'status',
-        label: 'admin.locations.status',
-        flex: 1,
-        render: row => <StatusBadge status={row.status === 'ACTIVE' ? 'Active' : 'Inactive'} />,
-        mobileConfig: { rightRank: 1, showLabel: false },
-      },
-    ],
-    [],
-  );
-
-  const siteColumns: ColumnDef<SiteRow>[] = useMemo(
-    () => [
-      {
-        key: 'name',
-        label: 'admin.locations.siteName',
-        flex: 2,
-        render: row => <Text {...cellText}>{row.name}</Text>,
-        mobileConfig: { leftRank: 1, showLabel: false },
-      },
-      {
-        key: 'code',
-        label: 'admin.locations.code',
-        flex: 1,
-        render: row => <Text {...cellText}>{row.code}</Text>,
-        mobileConfig: { leftRank: 2, showLabel: true },
-      },
-      {
-        key: 'province',
-        label: 'admin.locations.province',
-        flex: 1.5,
-        render: row => <Text {...cellText}>{row.provinceName || '--'}</Text>,
-        mobileConfig: { leftRank: 3, showLabel: true },
-      },
-      {
-        key: 'status',
-        label: 'admin.locations.status',
-        flex: 1,
-        render: row => <StatusBadge status={row.status === 'ACTIVE' ? 'Active' : 'Inactive'} />,
-        mobileConfig: { rightRank: 1, showLabel: false },
-      },
-    ],
-    [],
-  );
-
   // Defense in depth: the sidebar entry and route are admin-only, guard direct URL access too
   if (!isAdmin) {
     return <NotFound message={t('admin.locations.accessDenied', 'You do not have permission to view this page.')} />;
@@ -245,16 +242,13 @@ const ProvincesSitesScreen = () => {
     { key: 'sites', label: t('admin.locations.tabSites', 'Sites') },
   ];
   const isProvincesTab = activeTab === 'provinces';
-  const rowCount = isProvincesTab ? filteredProvinces.length : filteredSites.length;
-  const totalCount = isProvincesTab ? provinces.length : sites.length;
 
   return (
     <VStack space="md" width="100%">
       <TitleHeader
         title="admin.locations.title"
-        description="admin.locations.description"
         right={
-          <Button variant={'solid' as any} onPress={() => (isProvincesTab ? setProvinceModalOpen(true) : setSiteModalOpen(true))}>
+          <Button variant={'solid' as any} onPress={() => setModal({ kind: isProvincesTab ? 'province' : 'site', mode: 'create' })}>
             <ButtonIcon as={LucideIcon} name="Plus" size={16} />
             <ButtonText {...TYPOGRAPHY.bodySmall}>
               {isProvincesTab
@@ -264,71 +258,75 @@ const ProvincesSitesScreen = () => {
           </Button>
         }
         bottom={
-          <HStack space="md" alignItems="center" flexWrap="wrap" gap="$2">
-            {tabs.map(tab => (
-              <TabButton
-                key={tab.key}
-                tab={tab as any}
-                isActive={activeTab === tab.key}
-                onPress={handleTabChange}
-                iconSize={16}
-              />
-            ))}
+          <HStack alignItems="center" flexWrap="wrap" borderBottomWidth={1} borderColor="$borderLight200">
+            {tabs.map(tab => {
+              const isActive = activeTab === tab.key;
+              return (
+                <TabButton
+                  key={tab.key}
+                  tab={tab as any}
+                  isActive={isActive}
+                  onPress={handleTabChange}
+                  iconSize={16}
+                  _container={{
+                    ...tabContainer,
+                    marginBottom: -1, // active underline overlaps the row's bottom border
+                    $hover: isActive ? {} : { bg: '$backgroundLight50', borderBottomColor: '$borderLight300' },
+                  }}
+                />
+              );
+            })}
           </HStack>
         }
       />
 
       <FilterButton key={activeTab} data={filterOptions} onFilterChange={setFilters} />
 
-      <Box {...styles.tableContainer}>
-        <HStack justifyContent="space-between" alignItems="center" mb="$4">
-          <Text {...styles.tableHeaderTitle}>
-            {isProvincesTab ? t('admin.locations.allProvinces', 'All Provinces') : t('admin.locations.allSites', 'All Sites')}
-          </Text>
-          <Text {...TYPOGRAPHY.bodySmall} color="$textMutedForeground">
-            {t('admin.locations.showing', { count: rowCount, total: totalCount })}
-          </Text>
+      {loadError ? (
+        <HStack space="md" alignItems="center" flexWrap="wrap">
+          <Text {...styles.errorText}>{t('admin.locations.loadError', 'Could not load data.')}</Text>
+          <Button variant={'outlineghost' as any} onPress={loadData}>
+            <ButtonText {...TYPOGRAPHY.bodySmall}>{t('admin.templates.retry', 'Retry')}</ButtonText>
+          </Button>
         </HStack>
+      ) : isProvincesTab ? (
+        <DataTable
+          data={filteredProvinces}
+          columns={provinceColumns}
+          getRowKey={row => row.id}
+          isLoading={isLoading}
+          emptyMessage={t('admin.locations.noProvinces', 'No provinces found')}
+          pagination={tablePagination}
+          _css={tableCss}
+        />
+      ) : (
+        <DataTable
+          data={filteredSites}
+          columns={siteColumns}
+          getRowKey={row => row.id}
+          isLoading={isLoading}
+          emptyMessage={t('admin.locations.noSites', 'No sites found')}
+          pagination={tablePagination}
+          _css={tableCss}
+        />
+      )}
 
-        {loadError ? (
-          <HStack space="md" alignItems="center" flexWrap="wrap">
-            <Text {...styles.errorText}>{t('admin.locations.loadError', 'Could not load data.')}</Text>
-            <Button variant={'outlineghost' as any} onPress={loadData}>
-              <ButtonText {...TYPOGRAPHY.bodySmall}>{t('admin.templates.retry', 'Retry')}</ButtonText>
-            </Button>
-          </HStack>
-        ) : isProvincesTab ? (
-          <DataTable
-            data={filteredProvinces}
-            columns={provinceColumns}
-            getRowKey={row => row.id}
-            isLoading={isLoading}
-            emptyMessage={t('admin.locations.noProvinces', 'No provinces found')}
-            pagination={{ enabled: true, pageSize: 10, maxPageNumbers: 5 }}
-          />
-        ) : (
-          <DataTable
-            data={filteredSites}
-            columns={siteColumns}
-            getRowKey={row => row.id}
-            isLoading={isLoading}
-            emptyMessage={t('admin.locations.noSites', 'No sites found')}
-            pagination={{ enabled: true, pageSize: 10, maxPageNumbers: 5 }}
-          />
-        )}
-      </Box>
-
-      <AddProvinceModal
-        isOpen={isProvinceModalOpen}
-        onClose={() => setProvinceModalOpen(false)}
-        onSave={handleCreateProvince}
+      <ProvinceModal
+        isOpen={modal?.kind === 'province'}
+        mode={modal?.mode ?? 'create'}
+        locationId={modal?.id}
+        onClose={closeModal}
+        onSave={handleSaveProvince}
       />
-      <AddSiteModal
-        isOpen={isSiteModalOpen}
-        onClose={() => setSiteModalOpen(false)}
+      <SiteModal
+        isOpen={modal?.kind === 'site'}
+        mode={modal?.mode ?? 'create'}
+        locationId={modal?.id}
         provinces={provinces}
-        onSave={handleCreateSite}
+        onClose={closeModal}
+        onSave={handleSaveSite}
       />
+      <DeleteLocationModal target={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} />
     </VStack>
   );
 };

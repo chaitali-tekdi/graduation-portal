@@ -6,7 +6,7 @@ import { usePlatform } from '@utils/platform';
 
 export interface TitleHeaderProps {
   title: string; // Translation key for the header title
-  description: string; // Translation key for the header description
+  description?: string; // Optional translation key for the header description
   right?: React.ReactNode;
   bottom?: React.ReactNode;
 }
@@ -31,7 +31,9 @@ const TitleHeader: React.FC<TitleHeaderProps> = ({
       >
         <VStack {...titleHeaderStyles.textContainer} flex={1}>
           <Text {...titleHeaderStyles.titleText}>{t(title)}</Text>
-          <Text {...titleHeaderStyles.descriptionText}>{t(description)}</Text>
+          {description ? (
+            <Text {...titleHeaderStyles.descriptionText}>{t(description)}</Text>
+          ) : null}
           {bottom && <VStack marginTop={'$3'}>{bottom}</VStack>}
         </VStack>
 

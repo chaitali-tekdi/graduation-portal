@@ -69,6 +69,7 @@ const Modal: React.FC<ModalProps> = ({
   headerRightContent,
   headerAlignment = 'center',
   headerProps,
+  footerProps,
   // Body props
   children,
   // Footer props
@@ -212,7 +213,7 @@ const Modal: React.FC<ModalProps> = ({
 
         {/* Optional Footer - Shows if footerContent or button texts are provided */}
         {hasFooter && (
-          <ModalFooter borderTopWidth={0} padding="$6" paddingTop="$4">
+          <ModalFooter borderTopWidth={0} padding="$6" paddingTop="$4" {...footerProps}>
             {footerContent ? (
               footerContent
             ) : (

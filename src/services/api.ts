@@ -274,7 +274,10 @@ api.interceptors.response.use(
     );
 
     // Handle 401 Unauthorized - Token expired or invalid
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // A 401 with ERR_INVALID_ROLE means "permission denied", not "session expired": don't refresh/logout
+    const isPermissionDenied =
+      (error.response?.data as { status?: string } | undefined)?.status === 'ERR_INVALID_ROLE';
+    if (error.response?.status === 401 && !isPermissionDenied && !originalRequest._retry) {
       if (isRefreshTokenRequest) {
         // Refresh token itself is invalid, redirect to logout page
         logger.warn(
