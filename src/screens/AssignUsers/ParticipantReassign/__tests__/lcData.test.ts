@@ -86,3 +86,46 @@ describe('fetchLcParticipants', () => {
     expect((await fetchLcParticipants('prog', 'lc', true)).map((r: any) => r.userId)).toEqual(['a', 'b']);
   });
 });
+
+describe('every ineligible status disappears from both LC data paths', () => {
+  const { getUsersList } = require('../../../../services/usersService');
+  const { getParticipants, getMappedParticipantsForLC } = require('../../../../services/assignUsersService');
+  const { loadLinkageChampions, invalidateLinkageChampions, fetchLcParticipants } = require('../lcData');
+  const entityStatuses = ['Dropout', 'Dropped Out', 'DROPPED_OUT', 'Deactivated', 'DEACTIVATED', 'Inactive', 'INACTIVE', 'Not Eligible', 'NOT_ELIGIBLE'];
+  const accountStatuses = ['INACTIVE', 'Inactive', 'Deactivated', 'DEACTIVATED'];
+
+  it('bulk LC load: only the eligible participant stays, and the count matches', async () => {
+    invalidateLinkageChampions();
+    getUsersList.mockResolvedValue({ result: { total: 1, data: [{ id: 'lc1', name: 'Coach A' }] } });
+    getParticipants.mockResolvedValue({
+      result: {
+        total: 1,
+        data: [{
+          userId: 'lc1',
+          overview: { assigned: 11 },
+          entities: [
+            { userId: 'ok', name: 'Eligible', status: 'ONBOARDED' },
+            ...entityStatuses.map((status, i) => ({ userId: `x${i}`, name: status, status })),
+          ],
+        }],
+      },
+    });
+    const [lc] = await loadLinkageChampions('prog');
+    expect(lc.participants.map((p: any) => p.userId)).toEqual(['ok']);
+    expect(lc.count).toBe(1);
+  });
+
+  it('per-LC load: ineligible entity statuses and deactivated accounts are removed', async () => {
+    getMappedParticipantsForLC.mockResolvedValue({
+      total: 20,
+      result: {
+        data: [
+          { userId: 'ok', status: 'ONBOARDED', userDetails: { status: 'ACTIVE' } },
+          ...entityStatuses.map((status, i) => ({ userId: `x${i}`, status, userDetails: { status: 'ACTIVE' } })),
+          ...accountStatuses.map((s, i) => ({ userId: `a${i}`, status: 'ONBOARDED', userDetails: { status: s } })),
+        ],
+      },
+    });
+    expect((await fetchLcParticipants('prog', 'lc1')).map((r: any) => r.userId)).toEqual(['ok']);
+  });
+});

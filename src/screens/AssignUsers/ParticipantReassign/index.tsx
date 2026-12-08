@@ -62,6 +62,9 @@ const ParticipantReassign = () => {
   const [reassignTarget, setReassignTarget] = useState<ReassignParticipant | null>(null);
   const [bulkTarget, setBulkTarget] = useState<{ id: string; name: string; reason: string; participants: ReassignParticipant[] } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  // Participants the API rejected as ineligible (dropped out, deactivated, ...): removed from the table at once, so the
+  // UI follows the server even when the status is not yet known from the loaded data (e.g. a deactivated account)
+  const [rejectedIds, setRejectedIds] = useState<Set<string>>(new Set());
   // Bumped after a successful reassignment to remount Step 1 / Step 2 filters with no previous values
   const [resetKey, setResetKey] = useState(0);
   // Static participant details (province, site, pathway) by id: they don't change on reassignment, so they are
@@ -315,7 +318,7 @@ const ParticipantReassign = () => {
     scopeData.forEach(({ lc, rows }) =>
       rows.forEach((r: any) => {
         const id = String(r.userId || r.userDetails?.id || '');
-        if (!id || seen.has(id)) return;
+        if (!id || seen.has(id) || rejectedIds.has(id)) return;
         seen.add(id);
         const d = r.userDetails || {};
         all.push({
@@ -353,7 +356,7 @@ const ParticipantReassign = () => {
     );
     setTotal(rows.length);
     setParticipants(rows);
-  }, [lcsLoaded, scopeData, filterByProvince, site, search, provinceSiteFilters]);
+  }, [lcsLoaded, scopeData, filterByProvince, site, search, provinceSiteFilters, rejectedIds]);
 
   // Selection only keeps participants that are still in the filtered list, so the count shown in Step 2 always
   // equals what the bulk confirmation sends
@@ -410,6 +413,8 @@ const ParticipantReassign = () => {
     const reasons = new Set<string>();
     const movedIds = new Set<string>();
     const isAlreadyAssigned = (msg?: string | null) => /already assigned/i.test(msg || '');
+    const isNotEligible = (msg?: string | null) => /not eligible for reassignment/i.test(msg || '');
+    const ineligibleIds = new Set<string>();
     if (movable.length) {
       try {
         const res = await reassignParticipants({
@@ -423,18 +428,24 @@ const ParticipantReassign = () => {
         res.participants.forEach((p: { participantId: string; status: string; error?: string | null }) => {
           if (p.status === 'SUCCESS') movedIds.add(String(p.participantId));
           else if (isAlreadyAssigned(p.error)) skippedByServer += 1;
-          else if (p.error) reasons.add(p.error);
+          else if (p.error) {
+            reasons.add(p.error);
+            if (isNotEligible(p.error)) ineligibleIds.add(String(p.participantId));
+          }
         });
         alreadyAssigned += skippedByServer;
         failed += Math.max(0, res.failed - skippedByServer);
       } catch (error: any) {
         const res = error?.data?.result ?? error?.data;
-        const list: Array<{ error?: string }> = res?.participants || [];
+        const list: Array<{ participantId?: string; error?: string }> = res?.participants || [];
         const skippedByServer = list.filter((p) => isAlreadyAssigned(p.error)).length;
         alreadyAssigned += skippedByServer;
         failed += Math.max(0, (typeof res?.failed === 'number' ? res.failed : movable.length) - skippedByServer);
         succeeded += typeof res?.succeeded === 'number' ? res.succeeded : 0;
-        list.forEach((p) => p.error && !isAlreadyAssigned(p.error) && reasons.add(p.error));
+        list.forEach((p) => {
+          if (p.error && !isAlreadyAssigned(p.error)) reasons.add(p.error);
+          if (isNotEligible(p.error) && p.participantId) ineligibleIds.add(String(p.participantId));
+        });
         const msg = error?.data?.message || error?.message;
         if (!list.length && msg) {
           if (isAlreadyAssigned(msg)) {
@@ -447,6 +458,7 @@ const ParticipantReassign = () => {
       }
     }
 
+    if (ineligibleIds.size) setRejectedIds((prev) => new Set([...prev, ...ineligibleIds]));
     const base = 'admin.assignUsers.participantReassign.reassignResult';
     if (succeeded > 0 || pending > 0) {
       // Re-read the LCs (counts + who is mapped to whom) with the same bulk call used on open; the table derives from it
