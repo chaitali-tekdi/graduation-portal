@@ -320,7 +320,7 @@ export const ProjectProvider: React.FC<ProjectProviderProps> = ({
   const updateTask = useCallback(
     async (taskId: string, callerParticipantId: string, updates: Partial<Task>): Promise<void> => {
       const current = projectDataRef.current;
-      const {task, project} = updateTaskStatus({
+      const {task, project, parentTaskId} = updateTaskStatus({
         taskId,
         data: current,
         updatedData: updates,
@@ -355,14 +355,19 @@ export const ProjectProvider: React.FC<ProjectProviderProps> = ({
 
       const pillarName = (updates as { pillarName?: string }).pillarName;
 
+      // A nested task must ALWAYS be saved wrapped under its top-level task: the backend matches payload
+      // tasks by top-level id only, so a flat entry for a child id is appended as a new top-level task and the
+      // real nested task keeps its old status (it shows unchecked again on reload, progress stays old).
+      // `parentId` is not always present on nested tasks, so the position found by updateTaskStatus is the fallback.
+      const nestedParentId: string | undefined = (updatedTaskObj as any).parentId || parentTaskId;
       const isCustomOrChild =
-        ((updatedTaskObj as any).isCustomTask || (updatedTaskObj as any).parentId) && isEditMode;
+        !!nestedParentId || ((updatedTaskObj as any).isCustomTask && isEditMode);
 
       const payloadTask = isCustomOrChild
         ? {
             tasks: [
               {
-                _id: (updatedTaskObj as any).parentId,
+                _id: nestedParentId,
                 name: pillarName,
                 children: [
                   {
