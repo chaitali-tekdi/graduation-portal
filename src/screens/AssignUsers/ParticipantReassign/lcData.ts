@@ -13,7 +13,7 @@ export type LCItem = {
 };
 
 /**
- * Dropout, Deactivated, Inactive and Not Eligible participants are excluded from reassignment lists and counts.
+ * Dropout (also a dropout pending approval), Deactivated, Inactive and Not Eligible participants are excluded from reassignment lists and counts.
  * Display-only; assignments and records are never changed. `status` is the participant status, `userDetails.status`
  * the account status.
  */
@@ -21,7 +21,14 @@ export const isIneligibleParticipant = (e: any): boolean => {
   const norm = (v: any) => String(v ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   const st = norm(e?.status);
   const acct = norm(e?.userDetails?.status ?? e?.accountUserStatus);
+  // A dropout waiting for supervisor approval already takes the participant out of the programme
+  const pendingDropout =
+    Array.isArray(e?.pendingChangeRequest) &&
+    e.pendingChangeRequest.some(
+      (r: any) => r?.action === 'PROGRAM_USER_DROPPING_OUT' && norm(r?.status) === 'PENDING'
+    );
   return (
+    pendingDropout ||
     st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
     st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
     acct === 'INACTIVE' || acct === 'DEACTIVATED'

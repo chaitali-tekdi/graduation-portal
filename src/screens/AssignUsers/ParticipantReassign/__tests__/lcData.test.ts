@@ -129,3 +129,19 @@ describe('every ineligible status disappears from both LC data paths', () => {
     expect((await fetchLcParticipants('prog', 'lc1')).map((r: any) => r.userId)).toEqual(['ok']);
   });
 });
+
+describe('isIneligibleParticipant: pending dropout', () => {
+  it('excludes a participant with a pending dropout request, not one whose request was decided', () => {
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'PROGRAM_USER_DROPPING_OUT', status: 'PENDING' }] })).toBe(true);
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'PROGRAM_USER_DROPPING_OUT', status: 'REJECTED' }] })).toBe(false);
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'USER_PROJECT_TEMPLATE_CHANGE', status: 'PENDING' }] })).toBe(false);
+  });
+});
+
+describe('isIneligibleParticipant: pending dropout', () => {
+  it('excludes a participant with a pending dropout request, not one whose request was decided', () => {
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'PROGRAM_USER_DROPPING_OUT', status: 'PENDING' }] })).toBe(true);
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'PROGRAM_USER_DROPPING_OUT', status: 'REJECTED' }] })).toBe(false);
+    expect(isIneligibleParticipant({ status: 'ONBOARDED', pendingChangeRequest: [{ action: 'USER_PROJECT_TEMPLATE_CHANGE', status: 'PENDING' }] })).toBe(false);
+  });
+});

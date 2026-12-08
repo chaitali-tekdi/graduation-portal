@@ -261,6 +261,12 @@ const ParticipantReassign = () => {
   // selected and some of its participants have no details yet: not on paging, filtering or opening the section, and
   // not after a reassignment unless the selected LC received participants it hasn't read yet.
   selectedLcRef.current = selectedLcId;
+  // The entities endpoint reports the latest status of each participant (entity status, account status, pending
+  // dropout request): anyone it reports as ineligible is removed from the table
+  const hideIneligible = (rows: any[]) => {
+    const ids = rows.filter((r) => isIneligibleParticipant(r)).map((r) => String(r.userId || r.userDetails?.id || ''));
+    if (ids.length) setRejectedIds((prev) => new Set([...prev, ...ids.filter(Boolean)]));
+  };
   useEffect(() => {
     if (!lcsLoaded || !selectedLcId) {
       setExtraScope(null);
@@ -279,6 +285,7 @@ const ParticipantReassign = () => {
           const id = String(r.userId || r.userDetails?.id || '');
           if (id) detailsRef.current[id] = r.userDetails || {};
         });
+        hideIneligible(rows);
         setDetailsVersion((v) => v + 1);
         // The selected LC isn't in the (capped) loaded LC list: its response also supplies the rows
         if (!lc && selectedLcRef.current === selectedLcId) {
@@ -528,6 +535,7 @@ const ParticipantReassign = () => {
             const id = String(r.userId || r.userDetails?.id || '');
             if (id) detailsRef.current[id] = r.userDetails || {};
           });
+          hideIneligible(rows);
           setDetailsVersion((v) => v + 1);
         })
         .catch(() => pageDetailsFetchedRef.current.delete(lcId));
