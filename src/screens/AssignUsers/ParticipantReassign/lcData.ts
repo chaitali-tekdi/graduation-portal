@@ -57,7 +57,7 @@ const toLcItem = (lc: any, assignedByLc: Map<string, number>, entitiesByLc: Map<
  * Participants currently mapped to one LC (always a fresh request, never cached, so the table reflects the latest
  * assignment data). Used only for the LC(s) whose participants are actually shown.
  */
-export const fetchLcParticipants = async (programId: string, lcId: string): Promise<any[]> => {
+export const fetchLcParticipants = async (programId: string, lcId: string, includeIneligible = false): Promise<any[]> => {
   // The Project Service caps every page at PAGE_SIZE rows (a larger `limit` is silently reduced), so read all pages
   const all: any[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
@@ -75,7 +75,8 @@ export const fetchLcParticipants = async (programId: string, lcId: string): Prom
     const total = res.total ?? res.result?.total;
     if (rows.length < PAGE_SIZE || (typeof total === 'number' && all.length >= total)) break;
   }
-  return all.filter((r: any) => r?.status !== 'REASSIGNED' && !isIneligibleParticipant(r));
+  // includeIneligible: the caller needs the rows' userDetails (account status) to hide them itself
+  return all.filter((r: any) => r?.status !== 'REASSIGNED' && (includeIneligible || !isIneligibleParticipant(r)));
 };
 
 const fetchLinkageChampions = async (programId: string, supervisorId?: string): Promise<LCItem[]> => {

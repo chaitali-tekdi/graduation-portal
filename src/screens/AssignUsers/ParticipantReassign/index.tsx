@@ -270,7 +270,7 @@ const ParticipantReassign = () => {
     detailsSigRef.current = sig;
     // @ts-ignore - injected by webpack DefinePlugin / available in React Native
     const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
-    fetchLcParticipants(programId, selectedLcId)
+    fetchLcParticipants(programId, selectedLcId, true)
       .then((rows) => {
         rows.forEach((r: any) => {
           const id = String(r.userId || r.userDetails?.id || '');
@@ -322,13 +322,15 @@ const ParticipantReassign = () => {
           id,
           value: id,
           name: d.name || r.name || d.email || '',
+          email: d.email || '',
           currentLc: lc.name,
           currentLcId: lc.id,
           pathway: d.pathway?.label || d.pathway || r.pathway?.label || r.pathway || '',
-          province: d.province?.label || '',
+          // Participant's own location; until their details are read, the coach's location stands in for it
+          province: d.province?.label || lc.province || '',
           lcProvince: lc.province,
           lcSite: lc.site,
-          site: d.site?.label || d.district?.label || d.local_municipality?.label || '',
+          site: d.site?.label || d.district?.label || d.local_municipality?.label || lc.site || '',
         });
       })
     );
@@ -347,11 +349,22 @@ const ParticipantReassign = () => {
       (p) =>
         (!provinceLabel || norm(p.province || p.lcProvince) === provinceLabel) &&
         (!siteLabel || norm(p.site || p.lcSite) === siteLabel) &&
-        (!q || norm(p.name).includes(q))
+        (!q || norm(p.name).includes(q) || norm(p.email).includes(q) || norm(p.id).includes(q))
     );
     setTotal(rows.length);
     setParticipants(rows);
   }, [lcsLoaded, scopeData, filterByProvince, site, search, provinceSiteFilters]);
+
+  // Selection only keeps participants that are still in the filtered list, so the count shown in Step 2 always
+  // equals what the bulk confirmation sends
+  useEffect(() => {
+    setSelected((prev) => {
+      if (!prev.size) return prev;
+      const visible = new Set(participants.map((p) => p.value));
+      const next = new Set([...prev].filter((id) => visible.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [participants]);
 
   // Back to page 1 whenever the filtered result set changes
   useEffect(() => {
@@ -445,6 +458,7 @@ const ParticipantReassign = () => {
       } catch (error) {
         console.error('Could not refresh linkage champions after reassignment:', error);
       }
+      pageDetailsFetchedRef.current.clear();
       // Fresh start: no filters, dropdown values or selection carried over
       setSelected(new Set());
       setFilterValues({});
@@ -482,6 +496,32 @@ const ParticipantReassign = () => {
     () => participants.slice((page - 1) * pageSize, page * pageSize),
     [participants, page, pageSize]
   );
+  // Province / site / pathway / account status of the participants on the visible page: one entities request per LC
+  // that has a visible participant without details (not per participant, not for rows on other pages)
+  const pageDetailsFetchedRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!lcsLoaded) return;
+    // @ts-ignore - injected by webpack DefinePlugin / available in React Native
+    const programId = process.env.GLOBAL_LC_PROGRAM_ID as string;
+    const lcIds = new Set<string>(
+      pageRows.filter((p) => !detailsRef.current[p.id] && p.currentLcId).map((p) => String(p.currentLcId))
+    );
+    lcIds.forEach((lcId) => {
+      // The selected LC is read by the effect above
+      if (lcId === selectedLcRef.current || pageDetailsFetchedRef.current.has(lcId)) return;
+      pageDetailsFetchedRef.current.add(lcId);
+      fetchLcParticipants(programId, lcId, true)
+        .then((rows) => {
+          rows.forEach((r: any) => {
+            const id = String(r.userId || r.userDetails?.id || '');
+            if (id) detailsRef.current[id] = r.userDetails || {};
+          });
+          setDetailsVersion((v) => v + 1);
+        })
+        .catch(() => pageDetailsFetchedRef.current.delete(lcId));
+    });
+  }, [lcsLoaded, pageRows]);
+
   const allOnPageSelected = pageRows.length > 0 && pageRows.every((p) => selected.has(p.value));
 
   const toggle = (ids: string[], checked: boolean) =>

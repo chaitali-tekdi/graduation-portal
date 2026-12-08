@@ -68,3 +68,21 @@ describe('loadLinkageChampions', () => {
     expect(getUsersList.mock.calls.every(([p]: any[]) => !p.status && p.type === 'org_admin')).toBe(true);
   });
 });
+
+describe('fetchLcParticipants', () => {
+  const { getMappedParticipantsForLC } = require('../../../../services/assignUsersService');
+  const { fetchLcParticipants } = require('../lcData');
+  const rows = [
+    { userId: 'a', status: 'ONBOARDED', userDetails: { status: 'ACTIVE' } },
+    { userId: 'b', status: 'ONBOARDED', userDetails: { status: 'INACTIVE' } },
+    { userId: 'c', status: 'REASSIGNED' },
+  ];
+  beforeEach(() => getMappedParticipantsForLC.mockResolvedValue({ total: 3, result: { data: rows } }));
+
+  it('drops REASSIGNED and deactivated accounts by default', async () => {
+    expect((await fetchLcParticipants('prog', 'lc')).map((r: any) => r.userId)).toEqual(['a']);
+  });
+  it('keeps deactivated accounts (for their details) when asked, still dropping REASSIGNED', async () => {
+    expect((await fetchLcParticipants('prog', 'lc', true)).map((r: any) => r.userId)).toEqual(['a', 'b']);
+  });
+});
