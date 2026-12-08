@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewProps, TextProps } from 'react-native';
 import { VStack, HStack, Text, Card, Heading, Button, ButtonText, LucideIcon, Pressable, Input, InputField } from '@ui';
-import { filterStyles } from '@components/Filter/Styles';
 import Select from '@components/ui/Inputs/Select';
 import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
