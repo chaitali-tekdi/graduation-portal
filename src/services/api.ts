@@ -221,6 +221,7 @@ api.interceptors.request.use(
       const tenantCode = userData?.tenant_code;
       if (tenantCode && config.headers) {
         config.headers['tenantid'] = tenantCode;      // Required by accountCreate
+        config.headers['x-tenant-code'] = tenantCode; // Required by user-service for admin tokens
         //config.headers['tenant'] = tenantCode;        // Keep for backward compatibility
       }
       // Log request details (optional - can be removed in production)

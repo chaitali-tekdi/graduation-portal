@@ -15,14 +15,11 @@ import {
   SiteRow,
   createProvince,
   createSite,
-  deleteLocation,
   getLocations,
   updateProvince,
   updateSite,
 } from '../../services/locationService';
-import ProvinceModal, { ModalMode, ProvinceFormValues } from './ProvinceModal';
-import SiteModal, { SiteFormValues } from './SiteModal';
-import DeleteLocationModal, { DeleteTarget } from './DeleteLocationModal';
+import LocationFormModal, { LocationFormValues, ModalMode } from './LocationFormModal';
 import { getProvinceColumns, getSiteColumns } from './TableConfig';
 
 type TabKey = 'provinces' | 'sites';
@@ -71,7 +68,6 @@ const ProvincesSitesScreen = () => {
   const [loadError, setLoadError] = useState(false);
   const [filters, setFilters] = useState<Record<string, any>>({});
   const [modal, setModal] = useState<ModalState | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -114,37 +110,22 @@ const ProvincesSitesScreen = () => {
     await loadData();
   };
 
-  const handleSaveProvince = (values: ProvinceFormValues) =>
-    modal?.mode === 'edit' && modal.id
+  const handleSaveLocation = (values: LocationFormValues) => {
+    const isEdit = modal?.mode === 'edit' && !!modal.id;
+    if (modal?.kind === 'site') {
+      return isEdit
+        ? runSave(
+            () => updateSite(modal.id as string, { name: values.name, status: values.status }),
+            t('admin.locations.siteUpdated', 'Site updated successfully.'),
+          )
+        : runSave(() => createSite(values), t('admin.locations.siteCreated', 'Site created successfully.'));
+    }
+    return isEdit
       ? runSave(
-          () => updateProvince(modal.id as string, { name: values.name, description: values.description }),
+          () => updateProvince(modal?.id as string, { name: values.name }),
           t('admin.locations.provinceUpdated', 'Province updated successfully.'),
         )
       : runSave(() => createProvince(values), t('admin.locations.provinceCreated', 'Province created successfully.'));
-
-  const handleSaveSite = (values: SiteFormValues) =>
-    modal?.mode === 'edit' && modal.id
-      ? runSave(
-          () =>
-            updateSite(modal.id as string, { name: values.name, status: values.status, address: values.address }),
-          t('admin.locations.siteUpdated', 'Site updated successfully.'),
-        )
-      : runSave(() => createSite(values), t('admin.locations.siteCreated', 'Site created successfully.'));
-
-  const handleDelete = async (target: DeleteTarget) => {
-    try {
-      await deleteLocation(target.id);
-      showAlert(
-        'success',
-        target.kind === 'site'
-          ? t('admin.locations.siteDeleted', 'Site deleted successfully.')
-          : t('admin.locations.provinceDeleted', 'Province deleted successfully.'),
-      );
-      setDeleteTarget(null);
-      await loadData();
-    } catch (error: any) {
-      showAlert('error', error?.message || t('admin.locations.deleteError', 'Could not delete. Please try again.'));
-    }
   };
 
   const provinceColumns = useMemo(
@@ -152,8 +133,6 @@ const ProvincesSitesScreen = () => {
       getProvinceColumns({
         onView: row => setModal({ kind: 'province', mode: 'view', id: row.id }),
         onEdit: row => setModal({ kind: 'province', mode: 'edit', id: row.id }),
-        onDelete: row =>
-          setDeleteTarget({ kind: 'province', id: row.id, name: row.name, totalSites: row.totalSites }),
       }),
     [],
   );
@@ -162,7 +141,6 @@ const ProvincesSitesScreen = () => {
       getSiteColumns({
         onView: row => setModal({ kind: 'site', mode: 'view', id: row.id }),
         onEdit: row => setModal({ kind: 'site', mode: 'edit', id: row.id }),
-        onDelete: row => setDeleteTarget({ kind: 'site', id: row.id, name: row.name }),
       }),
     [],
   );
@@ -247,6 +225,7 @@ const ProvincesSitesScreen = () => {
     <VStack space="md" width="100%">
       <TitleHeader
         title="admin.locations.title"
+        description="admin.locations.description"
         right={
           <Button variant={'solid' as any} onPress={() => setModal({ kind: isProvincesTab ? 'province' : 'site', mode: 'create' })}>
             <ButtonIcon as={LucideIcon} name="Plus" size={16} />
@@ -257,28 +236,27 @@ const ProvincesSitesScreen = () => {
             </ButtonText>
           </Button>
         }
-        bottom={
-          <HStack alignItems="center" flexWrap="wrap" borderBottomWidth={1} borderColor="$borderLight200">
-            {tabs.map(tab => {
-              const isActive = activeTab === tab.key;
-              return (
-                <TabButton
-                  key={tab.key}
-                  tab={tab as any}
-                  isActive={isActive}
-                  onPress={handleTabChange}
-                  iconSize={16}
-                  _container={{
-                    ...tabContainer,
-                    marginBottom: -1, // active underline overlaps the row's bottom border
-                    $hover: isActive ? {} : { bg: '$backgroundLight50', borderBottomColor: '$borderLight300' },
-                  }}
-                />
-              );
-            })}
-          </HStack>
-        }
       />
+
+      <HStack alignItems="center" flexWrap="wrap" width="100%" borderBottomWidth={1} borderColor="$borderLight200">
+        {tabs.map(tab => {
+          const isActive = activeTab === tab.key;
+          return (
+            <TabButton
+              key={tab.key}
+              tab={tab as any}
+              isActive={isActive}
+              onPress={handleTabChange}
+              iconSize={16}
+              _container={{
+                ...tabContainer,
+                marginBottom: -1, // active underline overlaps the row's bottom border
+                $hover: isActive ? {} : { bg: '$backgroundLight50', borderBottomColor: '$borderLight300' },
+              }}
+            />
+          );
+        })}
+      </HStack>
 
       <FilterButton key={activeTab} data={filterOptions} onFilterChange={setFilters} />
 
@@ -311,22 +289,17 @@ const ProvincesSitesScreen = () => {
         />
       )}
 
-      <ProvinceModal
-        isOpen={modal?.kind === 'province'}
-        mode={modal?.mode ?? 'create'}
-        locationId={modal?.id}
-        onClose={closeModal}
-        onSave={handleSaveProvince}
-      />
-      <SiteModal
-        isOpen={modal?.kind === 'site'}
-        mode={modal?.mode ?? 'create'}
-        locationId={modal?.id}
-        provinces={provinces}
-        onClose={closeModal}
-        onSave={handleSaveSite}
-      />
-      <DeleteLocationModal target={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleDelete} />
+      {modal && (
+        <LocationFormModal
+          kind={modal.kind}
+          isOpen
+          mode={modal.mode}
+          locationId={modal.id}
+          provinces={provinces}
+          onClose={closeModal}
+          onSave={handleSaveLocation}
+        />
+      )}
     </VStack>
   );
 };

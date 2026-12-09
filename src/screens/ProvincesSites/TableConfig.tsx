@@ -11,7 +11,6 @@ import { ProvinceRow, SiteRow } from '../../services/locationService';
 export interface LocationActionHandlers<T> {
   onView: (row: T) => void;
   onEdit: (row: T) => void;
-  onDelete: (row: T) => void;
 }
 
 const cellText = { ...TYPOGRAPHY.paragraph, fontSize: '$sm', color: '$textForeground' } as const;
@@ -22,43 +21,42 @@ const trigger = (triggerProps: any) => (
   </Pressable>
 );
 
-const MENU_ITEMS: MenuItemData[] = [
+const getMenuItems = (kind: 'province' | 'site'): MenuItemData[] => [
   {
     key: 'view',
-    label: 'admin.locations.actionMenu.view',
-    textValue: 'View',
+    label: `admin.locations.actionMenu.${kind}.view`,
+    textValue: kind === 'province' ? 'View Province' : 'View Site',
     iconName: 'Eye',
     iconColor: theme.tokens.colors.textMutedForeground,
     iconSizeValue: 16,
   },
   {
     key: 'edit',
-    label: 'admin.locations.actionMenu.edit',
-    textValue: 'Edit',
+    label: `admin.locations.actionMenu.${kind}.edit`,
+    textValue: kind === 'province' ? 'Edit Province' : 'Edit Site',
     iconName: 'Pencil',
     iconColor: theme.tokens.colors.textMutedForeground,
     iconSizeValue: 16,
   },
-  {
-    key: 'delete',
-    label: 'admin.locations.actionMenu.delete',
-    textValue: 'Delete',
-    iconName: 'Trash2',
-    iconColor: theme.tokens.colors.error600,
-    iconSizeValue: 16,
-  },
 ];
 
-const ActionsMenu = <T,>({ row, handlers }: { row: T; handlers: LocationActionHandlers<T> }) => (
+const ActionsMenu = <T,>({
+  row,
+  handlers,
+  kind,
+}: {
+  row: T;
+  handlers: LocationActionHandlers<T>;
+  kind: 'province' | 'site';
+}) => (
   <Menu
-    items={MENU_ITEMS}
+    items={getMenuItems(kind)}
     placement="bottom right"
     offset={5}
     trigger={trigger}
     onSelect={(key: string) => {
       if (key === 'view') handlers.onView(row);
       else if (key === 'edit') handlers.onEdit(row);
-      else if (key === 'delete') handlers.onDelete(row);
     }}
   />
 );
@@ -105,7 +103,7 @@ export const getProvinceColumns = (handlers: LocationActionHandlers<ProvinceRow>
     label: 'admin.locations.actions',
     flex: 0.7,
     align: 'center',
-    render: row => <ActionsMenu row={row} handlers={handlers} />,
+    render: row => <ActionsMenu row={row} handlers={handlers} kind="province" />,
     mobileConfig: { rightRank: 2, showLabel: false },
   },
 ];
@@ -144,7 +142,7 @@ export const getSiteColumns = (handlers: LocationActionHandlers<SiteRow>): Colum
     label: 'admin.locations.actions',
     flex: 0.7,
     align: 'center',
-    render: row => <ActionsMenu row={row} handlers={handlers} />,
+    render: row => <ActionsMenu row={row} handlers={handlers} kind="site" />,
     mobileConfig: { rightRank: 2, showLabel: false },
   },
 ];

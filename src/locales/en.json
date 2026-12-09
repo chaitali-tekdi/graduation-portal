@@ -1302,7 +1302,7 @@
     "reviewRequestsDescription": "Review and decide on pathway switch and dropout requests submitted for your organization",
     "locations": {
       "title": "Provinces & Sites Overview",
-      "description": "Create, view, update and remove the provinces and sites used across the programme, and see which sites belong to each province.",
+      "description": "Manage the provinces and sites used across the programme.",
       "tabProvinces": "Provinces",
       "tabSites": "Sites",
       "addProvince": "Add New Province",
@@ -1320,9 +1320,6 @@
       "province": "Province",
       "code": "Code",
       "totalSites": "Total Sites",
-      "description": "Description",
-      "address": "Address",
-      "optional": "Optional",
       "status": "Status",
       "statusActive": "Active",
       "statusInactive": "Inactive",
@@ -1352,7 +1349,10 @@
       "siteUpdated": "Site updated successfully.",
       "provinceDeleted": "Province deleted successfully.",
       "siteDeleted": "Site deleted successfully.",
-      "actionMenu": { "view": "View", "edit": "Edit", "delete": "Delete" },
+      "actionMenu": {
+        "province": { "view": "View Province", "edit": "Edit Province" },
+        "site": { "view": "View Site", "edit": "Edit Site" }
+      },
       "delete": {
         "provinceTitle": "Delete Province",
         "siteTitle": "Delete Site",
@@ -1361,12 +1361,22 @@
         "hasUsers": "Users are assigned to this location, so it cannot be deleted.",
         "checkFailed": "Could not verify assigned users. Please try again."
       },
-      "errors": {
-        "nameRequired": "Name is required",
-        "codeRequired": "Code is required",
-        "codeNoSpaces": "Code must not contain spaces",
-        "codeInvalid": "Code cannot be a 24-character hex value",
-        "provinceRequired": "Province is required"
+      "form": {
+        "name": "Name",
+        "namePlaceholder": "Enter name",
+        "code": "Code",
+        "codePlaceholder": "Enter code",
+        "province": "Province",
+        "provincePlaceholder": "Select province",
+        "status": "Status",
+        "errors": {
+          "nameRequired": "Name is required",
+          "nameMax": "Name is too long",
+          "codeRequired": "Code is required",
+          "codeNoSpaces": "Code must not contain spaces",
+          "codeMax": "Code is too long",
+          "provinceRequired": "Province is required"
+        }
       }
     },
     "actions": {
