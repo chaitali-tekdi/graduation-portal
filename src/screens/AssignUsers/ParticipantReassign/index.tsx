@@ -447,7 +447,7 @@ const ParticipantReassign = () => {
         failed += Math.max(0, res.failed - skippedByServer);
       } catch (error: any) {
         const res = error?.data?.result ?? error?.data;
-        const list: Array<{ userId?: string; error?: string }> = res?.participants || [];
+        const list: Array<{ userId?: string; error?: string }> = res?.users || [];
         const skippedByServer = list.filter((p) => isAlreadyAssigned(p.error)).length;
         alreadyAssigned += skippedByServer;
         failed += Math.max(0, (typeof res?.failed === 'number' ? res.failed : movable.length) - skippedByServer);

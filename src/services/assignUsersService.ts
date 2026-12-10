@@ -453,29 +453,26 @@ export const reassignParticipants = async (payload: {
   participants: Array<{ userId: string; sourceId: string }>;
   reason?: string;
 }): Promise<ReassignParticipantsResult> => {
-  // One request = one batch. The source LC goes at the top level when every participant shares it, otherwise each
-  // participant carries its own.
-  const sources = new Set(payload.participants.map((p) => p.sourceId));
-  const common = sources.size === 1 ? [...sources][0] : undefined;
+  // One request = one batch. Every participant carries its own sourceId (the LC it is moved from).
   const response = await api.post<{ result: ReassignParticipantsResult & { status?: string } }>(
     API_ENDPOINTS.REASSIGN_PARTICIPANTS,
     {
-      ...(common ? { sourceId: common } : {}),
       targetId: payload.targetId,
       entityType: payload.entityType,
       reason: payload.reason,
-      participants: payload.participants.map((p) => (common ? { userId: p.userId } : p)),
+      users: payload.participants.map((p) => ({ userId: p.userId, sourceId: p.sourceId })),
     },
   );
-  const result = response.data.result;
-  if (result.status !== 'processing') return result;
-
-  // Still queued when the API answered (202): rows not finished yet are reported as pending, not as failed
-  const participants = result.participants.map((r: any) => ({
+  const result = response.data.result as any;
+  // The API answers with `users`; the portal's result type calls them participants
+  const participants = (result.users || []).map((r: any) => ({
     userId: String(r.userId),
     status: r.status === 'SUCCESS' || r.status === 'FAILED' ? r.status : 'INITIATED',
     error: r.error,
   })) as ReassignParticipantsResult['participants'];
+  if (result.status !== 'processing') return { ...result, users: undefined, participants };
+
+  // Still queued when the API answered (202): rows not finished yet are reported as pending, not as failed
   return {
     batchId: result.batchId,
     total: participants.length,
