@@ -129,8 +129,6 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
   const bulkTotal = bulk?.participants.length ?? 0;
   const listRows = (bulk?.participants ?? []).slice((listPage - 1) * LIST_PAGE_SIZE, listPage * LIST_PAGE_SIZE);
 
-  const location = [participant?.site, participant?.province].filter(Boolean).join(' • ');
-
   return (
     <Modal
       isOpen={isOpen}
@@ -152,6 +150,17 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
           <Text size="sm" color="$textLight500" mt="$2">
             {bulk ? t(`${K}.bulkDescription`) : t(`${K}.description`)}
           </Text>
+          {!bulk && (participant?.province || participant?.site) && (
+            <HStack space="xs" flexWrap="wrap">
+              {!!participant?.province && <Text size="sm" color="$textLight500">{participant.province}</Text>}
+              {!!participant?.site && (
+                <Text size="sm" color="$textLight500">
+                  {participant?.province ? '• ' : ''}
+                  {participant.site}
+                </Text>
+              )}
+            </HStack>
+          )}
         </VStack>
       }
       footerContent={
@@ -286,9 +295,6 @@ const ReassignParticipantModal = ({ participant, bulk, onClose, fetchLCs, onConf
               </Text>
               <Text fontWeight="$bold" color="$textForeground">
                 {participant?.currentLc || '-'}
-              </Text>
-              <Text size="sm" color="$textLight500">
-                {location || '-'}
               </Text>
             </VStack>
             <Badge variant="outline" action="warning" borderRadius="$md">

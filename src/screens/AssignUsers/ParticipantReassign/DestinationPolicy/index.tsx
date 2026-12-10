@@ -4,10 +4,10 @@ import { VStack, HStack, Text, Card, Heading, Button, ButtonText, LucideIcon, Pr
 import Select from '@components/ui/Inputs/Select';
 import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
-import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
+import { useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { USER_STATUS } from '@constants/app.constant';
-import { loadLinkageChampions, formatLcCount } from '../lcData';
+import { formatLcCount, type LCItem } from '../lcData';
 import { getSupervisorsByProvince, getMappedLCsForSupervisor, getParticipants } from '../../../../services/assignUsersService';
 import { REASSIGNMENT_REASONS } from './constants';
 import { DestinationPolicyStyles as styles } from './Styles';
@@ -21,16 +21,14 @@ type Props = {
   /** Province/Site chosen in Step 1 (ids); pre-populate Step 2, which can then change them independently */
   initialProvince?: string;
   initialSite?: string;
-  /** Bump to re-read the (already refreshed) LC data after a reassignment. */
-  refreshKey?: number;
+  /** Linkage Champions loaded once by the parent (Step 1), so Step 2 does not request the same data again. */
+  lcs: LCItem[];
   onProceed?: (data: { targetLcId: string; targetLcName: string; reason: string }) => void;
 };
 
-const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refreshKey, onProceed }: Props) => {
+const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, lcs, onProceed }: Props) => {
   const { t } = useLanguage();
-  const { user } = useAuth();
   const isSupervisor = useIsSupervisor();
-  const supervisorId = isSupervisor ? String((user as any)?.id || (user as any)?._id || '') : undefined;
   const [targetLc, setTargetLc] = useState('');
   const [reason, setReason] = useState<string>('');
   const [customReason, setCustomReason] = useState('');
@@ -46,28 +44,6 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
   const [supervisorLcIds, setSupervisorLcIds] = useState<Set<string> | null>(null);
   // supervisorId -> mapped LC ids (same API Assign Users uses); each supervisor is fetched at most once
   const supLcCache = useRef(new Map<string, Promise<{ ids: Set<string>; activeCoaches: number }>>());
-  const [lcs, setLcs] = useState<Array<{ id: string; name: string; site: string; province: string; count: number }>>([]);
-
-  // All eligible Linkage Champions (not limited to the LC chosen in Step 1)
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      // @ts-ignore - injected by webpack DefinePlugin / available in React Native
-      const programId = process.env.GLOBAL_LC_PROGRAM_ID;
-      if (!programId) return;
-      try {
-        const list = await loadLinkageChampions(programId, supervisorId);
-        if (!cancelled) setLcs(list);
-      } catch (error) {
-        console.error('Error fetching destination linkage champions:', error);
-        if (!cancelled) setLcs([]);
-      }
-    };
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [supervisorId, refreshKey]);
 
   type SupCoaches = { ids: Set<string>; activeCoaches: number };
   const toSupCoaches = (rows: any[]): SupCoaches => ({
@@ -193,7 +169,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
   );
 
   // Supervisors for the shared modal. Same API as Assign Users -> Participant to Coach.
-  // With a destination LC chosen, only supervisors that LC is mapped to are listed.
+  // Always lists every supervisor that has mapped coaches, whatever destination LC is chosen.
   const fetchSupervisorsForSelect = useCallback(
     async ({ page, limit, search }: { page: number; limit: number; search?: string }) => {
       const supId = (s: any) => String(s.id || s._id || '');
@@ -218,7 +194,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
           siteId: site,
           page: pg,
           limit: 100,
-          search: targetLc ? undefined : search,
+          search,
         });
         const data = res.result?.data || [];
         all.push(...data);
@@ -226,15 +202,13 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
       }
       prefetchSupervisorCoaches(all.map(supId));
       const coaches = await Promise.all(all.map(coachesOf));
-      const q = targetLc ? (search || '').trim().toLowerCase() : '';
       const items = all
         .map((s, i) => ({ s, c: coaches[i] }))
-        .filter(({ c }) => c.ids.size > 0 && (!targetLc || c.ids.has(targetLc)))
-        .map(({ s, c }) => toItem(s, c.ids.size))
-        .filter((o) => !q || o.name.toLowerCase().includes(q));
+        .filter(({ c }) => c.ids.size > 0)
+        .map(({ s, c }) => toItem(s, c.ids.size));
       return { data: items.slice((page - 1) * limit, page * limit), total: items.length };
     },
-    [targetLc, province, site, getSupervisorLcIds, prefetchSupervisorCoaches, t]
+    [province, site, getSupervisorLcIds, prefetchSupervisorCoaches, t]
   );
 
   const reasonOptions = useMemo(
@@ -298,6 +272,8 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
             value={supervisor?.id || ''}
             displayValue={supervisor?.label || ''}
             onChange={(v: string, label: string) => setSupervisor(v ? { id: v, label } : null)}
+            // Reopening the supervisor list starts the Target Coach choice over
+            onOpen={() => setTargetLc('')}
             fetchFn={fetchSupervisorsForSelect}
             placeholder={t('admin.filters.chooseSupervisor')}
             modalTitle={t('admin.filters.chooseSupervisor')}

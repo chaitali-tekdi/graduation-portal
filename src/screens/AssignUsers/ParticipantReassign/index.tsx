@@ -645,7 +645,7 @@ const ParticipantReassign = () => {
         ...columnLayout.siteProvince,
         render: (item: any) => (
           <Text {...(styles.tableRowDataText as TextProps)}>
-            {[item.site, item.province].filter(Boolean).join(' • ') || '-'}
+            {[item.province, item.site].filter(Boolean).join(' • ') || '-'}
           </Text>
         ),
       },
@@ -800,7 +800,7 @@ const ParticipantReassign = () => {
       selectedCount={selected.size}
       initialProvince={filterByProvince}
       initialSite={site}
-      refreshKey={reloadKey}
+      lcs={lcs}
       onProceed={({ targetLcId, targetLcName, reason }) =>
         setBulkTarget({
           id: targetLcId,

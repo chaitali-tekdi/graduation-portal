@@ -54,6 +54,8 @@ export type PaginatedSelectProps = {
   dependencyKey?: string | number | null;
   /** Show search input inside the modal (default: true) */
   showSearch?: boolean;
+  /** Called when the user opens the selection modal */
+  onOpen?: () => void;
 };
 
 const SELECT_SIZE_HEIGHT: Record<string, number> = {
@@ -83,6 +85,7 @@ const PaginatedSelect: React.FC<PaginatedSelectProps> = ({
   pageSize = 20,
   dependencyKey,
   showSearch = true,
+  onOpen,
 }) => {
   const { t } = useLanguage();
 
@@ -261,7 +264,11 @@ const PaginatedSelect: React.FC<PaginatedSelectProps> = ({
     <>
       {/* Trigger — full-width wrapper ensures tap area fills available space */}
       <Box w="$full">
-        <Pressable disabled={disabled} onPress={() => !disabled && setIsOpen(true)}>
+        <Pressable disabled={disabled} onPress={() => {
+            if (disabled) return;
+            onOpen?.();
+            setIsOpen(true);
+          }}>
           <HStack
             {...triggerStyles}
             h={SELECT_SIZE_HEIGHT[size]}
