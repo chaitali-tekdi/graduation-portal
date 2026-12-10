@@ -1,15 +1,15 @@
 # Participant Reassignment — Feature, Architecture, PR Review & Test Report
 
-Task #267921 / #26792 · Reviewed 2026-12-09 · Branches: frontend `2dec-participant-reassign`, utility `2dec-utility`, project `25nov-project`, samiksha `25nov-samiksha`
+Task #267921 / #26792 · Reviewed 2026-12-09, re-verified and updated 2026-12-10 · Branches: frontend `2dec-participant-reassign`, utility `2dec-utility`, project `25nov-project`, samiksha `25nov-samiksha`
 
 | # | Repo | PR | Head commit | Files |
 |---|------|----|-------------|-------|
-| 1 | `tekdi/graduation-portal` (Frontend) | #564 | `444678ce` | 18 |
-| 2 | `tekdi/brac-utility-service` | #5 | `21bd5ea` | 12 |
-| 3 | `tekdi/brac-elevate-project-service` | #106 | `36f533a9` | 9 |
-| 4 | `tekdi/brac-elevate-samiksha-service` | #17 | `124118db` | 5 |
+| 1 | `tekdi/graduation-portal` (Frontend) | #564 | `d9461fcb` | 18 |
+| 2 | `tekdi/brac-utility-service` | #5 | `94e74cb` (+ comment-only edit in `src/routes/index.js`, uncommitted) | 12 |
+| 3 | `tekdi/brac-elevate-project-service` | #106 | `5a36e233` | 9 |
+| 4 | `tekdi/brac-elevate-samiksha-service` | #17 | `d1a217ab` | 4 |
 
-Total: **44 changed files**, all covered in section 5. The local checkouts were confirmed to be at exactly the PR head commits (`git ls-remote refs/pull/N/head` equals local `HEAD`). File lists come from the PR's own commits (diff against the last upstream commit), because the default branches have moved on.
+Total: **43 changed files**, all covered in section 5. The local checkouts were confirmed to be at exactly the PR head commits (`git ls-remote refs/pull/N/head` equals local `HEAD`). File lists come from the PR's own commits (diff against the last upstream commit), because the default branches have moved on.
 
 ---
 
@@ -24,6 +24,8 @@ Total: **44 changed files**, all covered in section 5. The local checkouts were 
 **One real bug found and fixed** (section 9): `reassignHistory` was returned as `null` for every participant when the entities API is called with `programExternalId`. The data was stored correctly; the lookup used the wrong filter. The fix is a 3-line change in project-service, **not committed or pushed** — it is a working-tree change for you to review.
 
 **What I could not do** (section 10): I had no login for the portal or the user service, and I did not forge a token. So I did **not** click through the portal UI, and I did not send a real user token through `POST /brac-utility/v1/reassignment/start`. I ran the real controller code with only the "who is the caller" lookup stubbed, and checked the unauthenticated paths over HTTP. The authenticated happy path through the real token check and the browser flows are **not tested**. You said you would supply credentials, but none arrived with the answer.
+
+**Re-verified on 2026-12-10** after the field renames (`source_id` / `user_id` / `sourceId` / `targetId` / `userId`) and the Samiksha review fixes (`entityType` taken from the request, logic moved into the existing helper, only `sourceId`'s records handed over): a real participant move was run through Kafka → Utility → Project → Samiksha and every MongoDB / PostgreSQL record that mentions the participant was compared before and after (section 8.1). The Samiksha scenarios that real data cannot show (clone, renumbering, supervisor- and support-provider-owned records) were run through the real HTTP endpoint on a scratch copy of the data (section 8.1, table C). Result: all passed; nothing is transferred except what section 8.1 lists.
 
 Everything else I found but did not change is listed in section 9.2 as risks/observations.
 
@@ -109,7 +111,11 @@ What a reassignment changes, per participant:
 
 ### 4.2 PostgreSQL `brac_utility_local` → table `reassignment_logs` (Utility service)
 
-One row per participant per request. Columns: `id`, `batch_id` (UUID, shared by one request), `tenant_code`, `source_id` (source LC), `target_id`, `user_id`, `event_type` (`PARTICIPANT_REASSIGNMENT`), `status` (`INITIATED` → `SUCCESS` | `FAILED`, CHECK constraint), `reason` (≤100), `error` (text), `created_by`, `updated_by`, `meta` (JSONB, e.g. `{"callerRoles":["admin"]}`), `created_at`, `updated_at`. Constraints: `source_id <> target_id`. Indexes: batch, (tenant, participant, created), (tenant, original), (tenant, target), (status, created). The migration was already applied in the local DB.
+One row per participant per request. Columns: `id`, `batch_id` (UUID, shared by one request), `tenant_code`, `source_id` (source LC), `target_id`, `user_id`, `event_type` (`PARTICIPANT_REASSIGNMENT`), `status` (`INITIATED` → `SUCCESS` | `FAILED`, CHECK constraint), `reason` (≤100), `error` (text), `created_by`, `updated_by`, `meta` (JSONB, e.g. `{"callerRoles":["admin"]}`), `created_at`, `updated_at`. Constraints: `source_id <> target_id`. Indexes: batch, (tenant, `user_id`, created), (tenant, `source_id`), (tenant, `target_id`), (status, created) (the index names `…_participant_idx` / `…_original_idx` kept their old names; they cover the renamed columns). `target_id` was deliberately not renamed.
+
+**Why the create migration is required (verified 2026-12-10).** It is the only thing that creates `reassignment_logs`: no other code or setup creates it (no `sequelize.sync()`, no SQL init, the Dockerfile just runs `node app.js`, the README names `npm run db:migrate` as the setup step), and `upstream/main` has no such table. On a fresh database with only the other migration (`create-sync-logs`) the tables are `sequelize_meta, sync_logs`, and the model fails with `relation "reassignment_logs" does not exist`. Removing the migration would therefore break every new environment. A fresh database now gets `source_id` / `user_id` directly from this migration.
+
+**Existing databases.** A database that already ran the *earlier* version of this migration has the old column names (`original_id`, `participant_id`). Sequelize has recorded that migration as done, so editing the file cannot rename them, and no second migration was added (not wanted). Such a database needs a one-off `ALTER TABLE reassignment_logs RENAME COLUMN participant_id TO user_id;` and `… RENAME COLUMN original_id TO source_id;` (data is kept; the check constraint and indexes follow the renamed column), or the table can be dropped and re-created because it only holds log rows. This local dev DB was renamed that way (261 rows kept) while testing.
 
 ### 4.3 `reassignHistory` — where and how it is saved
 
@@ -146,18 +152,18 @@ The field is **missing from the stored document** (not just null in the response
 
 | File | What / why / how it connects |
 |---|---|
-| `src/controllers/v1/reassignment.js` (new) | The public API `POST …/v1/reassignment/start`. `authorize()` takes `x-auth-token` (or `Authorization: Bearer`), resolves the caller from the user service, and allows only `admin` / `tenant_admin` (401 / 403 / 502). Accepts `{targetId, sourceId?, participants:[{userId, sourceId?}], reason?, meta?}` and the older `{sourceId, targetId, userIds[]}` shape. Validates (400): required fields, `reason` string ≤100 (matches the DB column and the portal's `maxLength=100`), `meta` object. Calls `start()` then `waitForBatch()`. Maps the result: all failed → **409** `REASSIGNMENT_FAILED` (`data` = result, which the error handler emits as `result`); partial → 200 `REASSIGNMENT_PARTIALLY_COMPLETED`; success → 200 `REASSIGNMENT_COMPLETED`; still pending → **202** `REASSIGNMENT_QUEUED`. |
-| `src/services/reassignmentService.js` (new) | The orchestration. `start()`: de-duplicates participants (first wins), rejects source==target, derives `supervisorId` for supervisor callers, **inserts the INITIATED log rows first** (so a crash leaves a trace), then publishes `PARTICIPANT_REASSIGNMENT_REQUESTED` keyed by source LC; if Kafka is down it marks rows `FAILED` and answers 503. `handleEvent()`: reads the still-`INITIATED` rows (the rows, not the message, say what to move), groups by source LC, calls the project service once per source, then for each moved participant calls Samiksha (failure logged, does not fail the move), then sets each row `SUCCESS`/`FAILED`, then publishes `PARTICIPANT_REASSIGNMENT_COMPLETED`. `waitForBatch()` polls rows every 250 ms. `summarise()` builds the response. |
+| `src/controllers/v1/reassignment.js` (new) | The public API `POST …/v1/reassignment/start`. `authorize()` takes `x-auth-token` (or `Authorization: Bearer`), resolves the caller from the user service, and allows only `admin` / `tenant_admin` (401 / 403 / 502). Accepts `{targetId, entityType, sourceId?, participants:[{userId, sourceId?}], reason?, meta?}` and the older `{sourceId, targetId, userIds[]}` shape. `entityType` is required and comes from the request (the portal sends its `ENTITY_TYPE.PARTICIPANT`); there is no default. Validates (400): required fields incl. `entityType`, `reason` string ≤100 (matches the DB column and the portal's `maxLength=100`), `meta` object. Calls `start()` then `waitForBatch()`. Maps the result: all failed → **409** `REASSIGNMENT_FAILED` (`data` = result, which the error handler emits as `result`); partial → 200 `REASSIGNMENT_PARTIALLY_COMPLETED`; success → 200 `REASSIGNMENT_COMPLETED`; still pending → **202** `REASSIGNMENT_QUEUED`. |
+| `src/services/reassignmentService.js` (new) | The orchestration. `start()`: de-duplicates participants (first wins), rejects source==target, derives `supervisorId` for supervisor callers, **inserts the INITIATED log rows first** (so a crash leaves a trace), then publishes `PARTICIPANT_REASSIGNMENT_REQUESTED` (carries `entityType`) keyed by source LC; if Kafka is down it marks rows `FAILED` and answers 503. `handleEvent()`: reads the still-`INITIATED` rows (the rows, not the message, say what to move), groups by source LC, calls the project service once per source, then for each moved participant calls Samiksha with `{entityId, entityType, userId, sourceId, targetId}` (`entityType` read from the event; failure logged, does not fail the move), then sets each row `SUCCESS`/`FAILED`, then publishes `PARTICIPANT_REASSIGNMENT_COMPLETED`. `waitForBatch()` polls rows every 250 ms. `summarise()` builds the response. |
 | `src/services/projectService.js` (modified) | Adds `reassignParticipants()`: `POST /project/v1/programUsers/reassign` with `programId = GLOBAL_LC_PROGRAM_ID`, `eventType`, optional `supervisorId`, `requestedBy`, internal token. Returns `{moved, failed, entityIds}`. |
 | `src/services/samikshaService.js` (new) | Client for Samiksha `reassignSubmissionCreator` (internal token). Sends `entityId` (from project's `entityIds`, falling back to the user id), `userId`, `sourceId`, `targetId`, `tenantId`. Skipped if `SAMIKSHA_SERVICE_URL` is unset; 10 s timeout. |
 | `src/services/userService.js` (new) | `getCaller(token)`: `GET {USER_SERVICE_URL}/v1/user/read` with `x-auth-token`; returns `{id, tenantCode, roles[]}` or `null` on 401/403. (The user service ignores `Authorization` because `IS_AUTH_TOKEN_BEARER=false`.) |
 | `src/services/kafkaProducer.js` (new) | Single lazily-connected producer; a failed connect is retried on the next send. |
-| `src/configs/kafka.js` (modified) | Always subscribes to the reassignment topic (added to `KAFKA_TOPICS` if absent) and routes its messages to `handleEvent` instead of the sync-event pipeline. Re-throws on failure so Kafka redelivers (e.g. DB briefly down). |
-| `src/database/migrations/20261127000000-create-reassignment-logs.js` (new) | Creates `reassignment_logs` (section 4.2) with check constraints and indexes. |
+| `src/configs/kafka.js` (modified) | Always subscribes to the reassignment topic (name from `reassignmentService.topic()`, the single place that holds the default; added to `KAFKA_TOPICS` if absent) and routes its messages to `handleEvent` instead of the sync-event pipeline. Re-throws on failure so Kafka redelivers (e.g. DB briefly down). |
+| `src/database/migrations/20261127000000-create-reassignment-logs.js` (new) | Creates `reassignment_logs` (section 4.2) with check constraints and indexes. **Required**: it is the only thing that creates the table (verification in section 4.2). |
 | `src/database/models/reassignmentLog.js` (new) | Sequelize model for the table. |
 | `src/constants/roles.js` (new) | Role titles: `admin`, `tenant_admin` (supervisor), `org_admin` (coach), `mentor`, `user`. |
 | `src/envVariables.js` (modified) | Declares the new optional env vars with defaults. |
-| `src/routes/index.js` (modified) | Serves the generic router under both `APPLICATION_BASE_URL` and `/brac-utility/`, so the Interface-service proxy can forward unchanged. |
+| `src/routes/index.js` (modified) | Registers the same four generic routes under `APPLICATION_BASE_URL` **and** `/brac-utility/` (a loop over both; a `Set` drops the duplicate if the env is already `/brac-utility/`). **Why:** the portal calls `…/brac-utility/v1/reassignment/start`; the Interface-service gateway (`/brac-utility` proxy in its `app.js`) forwards the request **with the path unchanged**, but this service only served `/utility/…`, so the call would 404. **How a request reaches the code:** `router()` maps `/:version/:controller/:method` to `controllers/<version>/<controller>.js` and calls the method, i.e. `POST /brac-utility/v1/reassignment/start` → `controllers/v1/reassignment.js` `start()`. **Why not reuse the existing structure:** setting `APPLICATION_BASE_URL=/brac-utility/` would break the existing `/utility/` callers (the project service calls `UTILITY_SERVICE_URL=…/utility`), and rewriting the path in the gateway would need a change in the Interface-service repo. Both paths verified answering (401 without a token). |
 
 ### 5.2 PR #106 — Project service (9 files)
 
@@ -173,14 +179,13 @@ The field is **missing from the stored document** (not just null in the response
 | `module/changeRequests/helper.js` | An approved `PROGRAM_USER_DROPPING_OUT` is applied on the coach who **currently** holds the participant, not the requestor (who may no longer hold them). Falls back to the requestor. |
 | `module/userProjects/helper.js` | After a reassignment the participant's project is still `createdBy` the old coach. Adds `isCurrentCoachOfProjectParticipant()` so the current coach (hierarchy level 0, also resolved via `referenceFrom` for IDP projects) may edit it; nobody else gains access. The progress roll-up goes to the current coach when the creator no longer holds the entity. |
 
-### 5.3 PR #17 — Samiksha service (5 files)
+### 5.3 PR #17 — Samiksha service (4 files; the separate `reassignSubmissionCreator.js` file was removed on review, its logic is now in the existing helper)
 
 | File | What / why |
 |---|---|
-| `module/observationSubmissions/helper.js` (`reassignSubmissionCreator`) | Logic lives in the existing helper (no separate file). Needs `entityType` in the request. For the participant's records owned by **`sourceId` only** (supervisor / support provider / participant records are untouched; an observation owned by someone else is not reshaped, only source-owned submissions in it are handed over): observation owned only by this participant → `createdBy` updated in place; target already has an observation of the same solution → participant merged into it (`$addToSet`) and removed from the old one; old observation shared with other participants and target has none → a clone is created for the target holding only this participant; submissions follow (`createdBy`, `observationInformation.createdBy`, `observationId`), renumbered after the target's existing ones to keep the unique index; stray submissions are re-owned. Returns counts and `remainingWithSource` (must be 0). Safe to re-run. |
+| `module/observationSubmissions/helper.js` (`reassignSubmissionCreator`) | Logic lives in the existing helper (no separate file). Needs `entityType` in the request. For the participant's records owned by **`sourceId` only** (supervisor / support provider / participant records are untouched; an observation owned by someone else is not reshaped, only source-owned submissions in it are handed over): observation owned only by this participant → `createdBy` updated in place; target already has an observation of the same solution → participant merged into it (`$addToSet`) and removed from the old one; old observation shared with other participants and target has none → a clone is created for the target holding only this participant; submissions follow (`createdBy`, `observationInformation.createdBy`, `observationId`), renumbered after the target's existing ones to keep the unique index; submissions whose observation no longer exists are re-owned by one `updateMany` (two, so `observationInformation.createdBy` is only set where it exists); that step cannot touch a submission twice because moved ones no longer have `createdBy = sourceId`. Every query is filtered on `createdBy: sourceId`; an observation is reshaped only if `sourceId` owns it. Returns counts and `remainingWithSource` (must be 0). Safe to re-run. |
 | `controllers/v1/observationSubmissionsController.js` | New action `reassignSubmissionCreator` → helper. |
-| `module/observationSubmissions/helper.js` | Thin static wrapper passing `database.models` and `ObjectId`. |
-| `module/observationSubmissions/validator/v1.js` | Requires `entityId`, `sourceId`, `targetId`, `tenantId` (400 otherwise; also 400 if source==target). |
+| `module/observationSubmissions/validator/v1.js` | Requires `entityId`, `entityType`, `sourceId`, `targetId`, `tenantId` (400 otherwise; also 400 if source==target). |
 | `generics/middleware/authenticator.js` | Adds the route to the internal-access-token lists (verified: no/wrong token → 401). |
 
 ### 5.4 PR #564 — Frontend (18 files)
@@ -204,6 +209,8 @@ The field is **missing from the stored document** (not just null in the response
 | `src/project-player/context/ProjectContext.tsx` | Unrelated to the move itself but needed so the **current coach can save IDP tasks**: a nested task is now always saved wrapped under its top-level task (the backend matches top-level ids only, so a flat child entry was appended as a new task and the real one kept its old status). Uses the ancestor found by `updateTaskStatus` when `parentId` is missing. Behaviour change: nested tasks are wrapped even outside edit mode. |
 
 Not part of PR #564: the local, staged `webpack.config.js` change (dev port 3000→3005) belongs to the working tree only. I left it exactly as I found it (staged).
+
+**Shared (non-reassignment) files touched by the portal PR — flagged for the reviewer, not changed:** `src/components/Filter/index.tsx` + `Styles.ts` (new optional props `showLabels` and `searchAtEnd`, a per-item `bg`, and a `label` style; defaults keep every existing filter unchanged), `src/services/usersService.ts` (`shareRecent`: de-duplicates the provinces / sites requests the screen makes at once), `src/project-player/context/ProjectContext.tsx` (nested IDP task saved under its top-level task; affects every nested-task save, not only reassigned participants), `src/components/ui/LucideIcon/index.tsx` (adds the `ArrowLeftRight` icon), `src/constants/PARTICIPANTS_LIST.ts` (`REASSIGNED` label), `src/screens/AssignUsers/index.tsx` (adds the third tab button and renders `ParticipantReassign`; the tab bar is now shown to supervisors as well). Styling uses no inline `style=` props; the white input style is defined once in `DestinationPolicy/Styles.ts` and reused by the modal and the Step 1 filter.
 
 ---
 
@@ -332,6 +339,74 @@ Method (because I had no login): small harness scripts call the **real** code �
 
 Per-participant latency: 4 participants end-to-end in ~0.5 s. Cost for large batches was not load-tested.
 
+### 8.1 Re-verification of 2026-12-10 (after the renames and the Samiksha review fixes)
+
+Services were started from the PR branches (a reboot had stopped them). A harness called the real `reassignmentService.start()` + `waitForBatch()` (what the controller calls); the real consumer, Project service, Samiksha service, user service and Kafka did the rest. I had no admin login, so the HTTP controller was only exercised with the user-service lookup stubbed.
+
+**A. Real move: participant 3848 (entity `6a04441463329d0013e435f6`, status `IN_PROGRESS`), LC 3821 → LC 3129, then back.** Every MongoDB document (`qa-project`, `qa-samiksha`, `brac-qa-entity`) and every PostgreSQL row (`brac_user`, `brac_mentoring`, `reassignment_logs`) that mentions the participant was snapshotted before, after the move, and after the move back, and compared field by field.
+
+| What | After 3821 → 3129 | After moving back |
+|---|---|---|
+| Utility `reassignment_logs` | 1 row: `source_id 3821`, `target_id 3129`, `user_id 3848`, `INITIATED` → `SUCCESS`, `reason`, `created_by`, `meta {"callerRoles":["admin"]}` | Same, reversed |
+| Project: source LC 3821 | participant entry removed (33 → 32 entries, `overview.assigned` 31 → 30); no `REASSIGNED` marker | 33 / 31 again |
+| Project: target LC 3129 | entry added with its real status, entity id, `consentFiles` (1) and `onBoardedProjectId` kept (55 → 56, `assigned` 52 → 53) | 55 / 52 again |
+| Project: participant document | status `IN_PROGRESS` unchanged; `hierarchy` `[3821, 3795]` → `[3129, 5359]` (target's supervisor chain, by design); `reassignHistory` `{sourceLC 3821, targetedLC 3129, reassignedAt}` | `hierarchy` restored; `reassignHistory` `{3129 → 3821}` (only the last move is kept) |
+| Project: participant's own project (IDP, 4 tasks) and onboarding project | **not modified** (still `userId 3848` / owned as before) | not modified |
+| Entity-management `entities` record | not modified | not modified |
+| Samiksha observations (3 that list the participant) | 1 observation held only by the participant → `createdBy` 3821 → 3129; 2 merged into 3129's existing observations of the same solution (participant added, id form kept as string); the source's observations lose only this participant, other participants stay | back to the original owners and entity lists |
+| Samiksha submissions (6) | all 6: `createdBy` and `observationInformation.createdBy` 3821 → 3129; 2 re-pointed to the target's observation (`observationId`); 3 belonged to observations that no longer exist and only changed owner; submission numbers unchanged (target had none for this participant) | all back to 3821; same observation ids |
+| Counts | observations 559, submissions 1558, before and after: nothing created, nothing deleted | same |
+| `user_*`, `user_extensions` (user and mentoring Postgres) | identical row hashes before/after: profile, roles, organisation links and the mentoring extension are untouched | identical |
+
+Round trip: 13 of the 15 documents are byte-identical to the original; the other two differ only by timestamps and the regenerated `_id`s of `hierarchy` sub-documents (plus the new `reassignHistory`).
+
+**What is *not* transferred, by design.** Reassignment changes the participant's LC mapping, hierarchy and the Samiksha owner fields only. The participant's own project (intervention plan, tasks, progress, IDP) and the onboarding project keep their original `createdBy` / `userId` (the onboarding project's `userId`, `createdBy` and `updatedBy` are the *source coach* 3821, and the participant's own project has `createdBy`/`updatedBy` 3821). Access for the *current* coach to those projects is handled when they are read and saved (`module/userProjects/helper.js`), not by rewriting the documents. Consent files travel with the LC entry; user profile, roles and mentoring/LMS rows are never touched. This participant has no check-in, midline/endline, visit or other survey documents, and no LMS progress rows, in these dev databases, so those record types were **not exercised**.
+
+**B. Utility service**
+
+| Case | Result |
+|---|---|
+| Move succeeds | Row `INITIATED` → `SUCCESS`; correct columns and values (table above) |
+| Wrong target (user 3168 is not an `org_admin`) | Row `FAILED`, `error` = `project service POST /project/v1/programUsers/reassign -> 404: Target is not a Linkage Champion of the tenant`; nothing moved |
+| Participant not in the source LC / already in the target | `FAILED`, `Participant is already assigned to the target Linkage Champion` |
+| Source = target | rejected before any row is written |
+| Kafka unreachable | `start()` throws 503 `REASSIGNMENT_QUEUE_UNAVAILABLE`; the row is closed as `FAILED` (`Could not queue reassignment: Connection error…`); no row left `INITIATED` |
+| Controller: missing `entityType` | 400 `targetId, entityType and a non-empty participants array are required…` (user service stubbed) |
+| Role `user` / `org_admin` caller | 403 `FORBIDDEN_ROLE` (stubbed identity) |
+| Supervisor 3795 moving to an LC that is not mapped to them | `FAILED`, project 403 `Both Linkage Champions must be mapped to the supervisor`; participant stayed on 3821 |
+| Events written while the utility service was down | Consumed on start-up; both failed cleanly (project service was down) |
+
+**C. Samiksha `reassignSubmissionCreator` through the real HTTP endpoint** (second instance on port 5008 pointed at a scratch copy of the real `observations` / `observationSubmissions` plus seeded scenarios; unique index created; Mongo profiler on).
+
+| Scenario | Result |
+|---|---|
+| No `internal-access-token` | rejected (`ERR_TOKEN_FIELD_MISSING`) |
+| Missing `entityType` / source = target | 400 `required entityType` / 400 `sourceId and targetId must differ` |
+| Source observation shared with another participant, target has none | **cloned** once for the target with only this participant (name, solution, org, tenant copied); source keeps only the other participant; participant's submissions follow the clone; the other participant's submission stays with the source |
+| Target already has an observation of the solution **and** a submission for the participant (#1) | participant **merged** into it; moved submissions renumbered #2, #3, titles "Observation 2/3"; no duplicate `(observationId, entityId, submissionNumber)` |
+| Observation held only by the participant | flipped in place (`createdBy` → target) |
+| **Supervisor-owned** observation + submission, **support-provider-owned** observation + submission | **untouched** |
+| Source-owned submission inside a supervisor-owned observation | submission `createdBy` → target (and `observationInformation.createdBy`); the supervisor's observation is not reshaped |
+| Submission created by the participant themself | untouched |
+| Orphan submissions (observation missing), with / without `observationInformation` | owner changed; `observationInformation` not invented for the one without |
+| Updated twice? | profiler: exactly 9 update operations on submissions, each `nModified 1`, 9 distinct submissions changed = `submissionsUpdated 9`; none updated twice |
+| Nothing left with the source | `remainingWithSource` `{observations: 0, observationSubmissions: 0}` |
+| Same request repeated | all counters 0; counts unchanged (observations 567 = 566 seeded + 1 clone, submissions 1572 = all seeded) |
+| Wrong `entityType` in the request (`linkageChampion`) | nothing touched (shows the type really comes from the request) |
+
+**D. Automated checks**
+
+| Check | Result |
+|---|---|
+| Utility `jest` | 14 pass, **7 fail** — all 7 in `test/projectService.test.js` (`linkSessionToTask`, error-message text); they fail identically with the reassignment change stashed, so they are not caused by it |
+| Portal `jest src/services` | 9 / 9 pass (no reassignment tests exist) |
+| Portal `tsc --noEmit` | no errors in the reassignment files |
+| Portal ESLint on the reassignment folder + `assignUsersService.ts` | 6 errors, 8 warnings, unchanged by the review edits: 4 `react-hooks/exhaustive-deps` on `toOptions` (`DestinationPolicy/index.tsx:160-161`, `ReassignParticipantModal.tsx:73-74`), 1 unnecessary `reloadKey` dependency (`index.tsx:201`) — all from this PR, deliberately **not** changed because it could change when the LC list reloads — and 1 unused `province` (`assignUsersService.ts:76`, another task's commit) |
+| Utility ESLint | 1 pre-existing error (`linkedTo` unused in `projectService.js`, outside the reassignment code) |
+| `node --check` on every touched backend file | pass |
+| Migrations on scratch databases | fresh database: all migrations apply, table has `source_id`, `user_id`; without the create migration the table does not exist (section 4.2) |
+| Full portal build (`webpack`), Samiksha / Project ESLint, Project/Samiksha automated tests | **not run** (`webpack.config.js` is modified locally; the linters' configs do not run in those repos; no reassignment tests exist there) |
+
 ---
 
 ## 9. Bugs, fixes and risks
@@ -343,7 +418,7 @@ Per-participant latency: 4 participants end-to-end in ~0.5 s. Cost for large bat
 - *Reproduced:* for 3837 and 4925, `programId` request → correct history, `programExternalId` request (`TEST_GBL_PROGRAM`) → `null`, while the data was present in MongoDB.
 - *Fix (3 lines, minimal):* filter on `programId: String(docData.programId)`, the id of the coach document that was just read.
 - *Verified after the fix:* both request styles return the correct history; list totals unchanged.
-- *State:* edited in `project-service/generics/services/programUsers.js` as an **uncommitted working-tree change** on `25nov-project`. Not committed, not pushed (you did not ask for that).
+- *State:* committed on `25nov-project` (`0d1559e6`) and pushed.
 
 ### 9.2 Risks and observations — found, **not** changed
 
@@ -357,6 +432,9 @@ Per-participant latency: 4 participants end-to-end in ~0.5 s. Cost for large bat
 8. **Portal load cost.** Opening the tab reads every page of every LC's entities (`MAX_PAGES` 50 × 100). Not measured with production-sized data.
 9. **Cross-PR dependency:** the Interface-service `/brac-utility` proxy (section 3).
 10. The frontend `ProjectContext.tsx` change affects all nested-task saves in the project player, not only reassigned participants. I reviewed the logic and it matches the pattern already used by `ObservationContent.tsx`, but I did not run the IDP screen.
+11. **Project documents keep the source coach's id.** Reassignment does not rewrite a participant's project documents: the onboarding project's `userId` and the `createdBy`/`updatedBy` of the participant's project stay with the coach who created them (section 8.1). Whether the *current* coach can read and save them relies on the lookup code in `module/userProjects/helper.js`; I confirmed the data, not the screens.
+12. **Shared portal files** changed by the PR (`Filter`, `usersService.ts`, `ProjectContext.tsx`, `AssignUsers/index.tsx`) are listed at the end of section 5.4 for the reviewer; `ProjectContext.tsx` and the `usersService.ts` request de-duplication are not specific to reassignment.
+13. **Hardcoded values left in place** because they follow existing code: `tenant_code: 'brac'` (portal; the same hardcode exists in `assignUsersService.ts` and `UserManagement`), `'org_admin'` as the API `type` (portal) and the status strings in the project service (match the model enum and validator). Reused existing constants where they existed: `ENTITY_TYPE.PARTICIPANT`, `STATUS`, `USER_STATUS` (portal), `CONSTANTS.common.ORG_ADMIN` (project).
 
 ---
 
@@ -365,8 +443,9 @@ Per-participant latency: 4 participants end-to-end in ~0.5 s. Cost for large bat
 - **Any portal UI interaction** (filters, selection, modals, toasts, supervisor view, pagination). The build compiles and serves; I had no login.
 - **The real user-token path** (`GET /v1/user/read` with a genuine `x-auth-token`) and role resolution for real admin/supervisor accounts. Role/supervisor behaviour was tested with the identity stubbed.
 - Current-coach **edit access to a reassigned participant's project** and the **approved-dropout-after-reassignment** flow (`userProjects/helper.js`, `changeRequests/helper.js`) — code reviewed only.
-- Samiksha **failure** handling, Kafka **redelivery/crash**, user-service outage (502) and Kafka outage (503) paths.
-- Samiksha **clone-observation** branch (`observationsCreated`).
+- Samiksha **failure** handling (the hand-over failing after the move), Kafka **redelivery/crash** and the user-service outage (502) path. (The Kafka outage 503 path and the Samiksha clone / merge / renumber branches *were* tested, section 8.1.)
+- Check-ins, midline/endline, visits and LMS progress of a reassigned participant (no such records exist for the test participant), and a real merge / clone on the live Samiksha data (those branches ran on a scratch copy).
+- Authenticated HTTP through the gateway with a real token, and the portal UI.
 - Pre-PR regression suites of the three backend services and the portal (I checked the touched code paths — `updateEntity`, entities listing, Filter defaults — not the full suites).
 
 To finish the pending items I need an admin and a supervisor login (email + password) for the local stack.
@@ -376,6 +455,8 @@ To finish the pending items I need an admin and a supervisor login (email + pass
 ## 11. State left behind
 
 - All test moves were reversed: LC 5347 `assigned 14`, LC 5348 `assigned 25` (their starting values); 3833, 3837, 4925, 4148, 3798 are back on 5347 with status unchanged. Side effects that are not reversed: these five participants now carry a `reassignHistory`, the legacy `REASSIGNED` copies they had on LC2 were consumed, and about 22 rows were added to `reassignment_logs` (the first batch id is `ea4310de-bd20-49bc-a535-35989e92f9f0`).
-- Uncommitted change: `project-service/generics/services/programUsers.js` (3 lines).
+- 2026-12-10 run: participant 3848 was moved 3821 → 3129 → 3821 several times and ended on LC 3821 as before (its `reassignHistory` now reads `3129 → 3821`; `hierarchy` and counts as before). `reassignment_logs` has extra rows with `created_by = e2e-test` (22, of which 10 are FAILED rows from the stopped-services, wrong-target, permission and `kafka-down test` attempts; none are left `INITIATED`).
+- The dev `reassignment_logs` columns were renamed in place; `sequelize_meta` also holds a record for a temporary rename migration that was deleted again (harmless: Sequelize ignores records without a file).
+- Services started for the test were stopped again; scratch databases were dropped.
 - Frontend `webpack.config.js` remains staged exactly as before. (I briefly un-staged it by mistake with a stash round-trip and restored it; the content was never lost.)
 - Services I started by mistake were duplicates of already-running ones; I stopped only my own duplicates.
