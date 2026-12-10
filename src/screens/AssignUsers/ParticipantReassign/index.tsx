@@ -32,6 +32,7 @@ import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { theme } from '@config/theme';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
 import { getInitials } from '@utils/helper';
+import { ENTITY_TYPE } from '@constants/app.constant';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { loadLinkageChampions, refreshLinkageChampions, fetchLcParticipants, formatLcCount, isIneligibleParticipant, type LCItem } from './lcData';
 import { reassignParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
@@ -425,33 +426,34 @@ const ParticipantReassign = () => {
     if (movable.length) {
       try {
         const res = await reassignParticipants({
-          targetLcId,
+          targetId: targetLcId,
+          entityType: ENTITY_TYPE.PARTICIPANT,
           reason,
-          participants: movable.map((p) => ({ participantId: p.id, sourceLcId: p.currentLcId as string })),
+          participants: movable.map((p) => ({ userId: p.id, sourceId: p.currentLcId as string })),
         });
         succeeded += res.succeeded;
         pending += res.pending ?? 0;
         let skippedByServer = 0;
-        res.participants.forEach((p: { participantId: string; status: string; error?: string | null }) => {
-          if (p.status === 'SUCCESS') movedIds.add(String(p.participantId));
+        res.participants.forEach((p: { userId: string; status: string; error?: string | null }) => {
+          if (p.status === 'SUCCESS') movedIds.add(String(p.userId));
           else if (isAlreadyAssigned(p.error)) skippedByServer += 1;
           else if (p.error) {
             reasons.add(p.error);
-            if (isNotEligible(p.error)) ineligibleIds.add(String(p.participantId));
+            if (isNotEligible(p.error)) ineligibleIds.add(String(p.userId));
           }
         });
         alreadyAssigned += skippedByServer;
         failed += Math.max(0, res.failed - skippedByServer);
       } catch (error: any) {
         const res = error?.data?.result ?? error?.data;
-        const list: Array<{ participantId?: string; error?: string }> = res?.participants || [];
+        const list: Array<{ userId?: string; error?: string }> = res?.participants || [];
         const skippedByServer = list.filter((p) => isAlreadyAssigned(p.error)).length;
         alreadyAssigned += skippedByServer;
         failed += Math.max(0, (typeof res?.failed === 'number' ? res.failed : movable.length) - skippedByServer);
         succeeded += typeof res?.succeeded === 'number' ? res.succeeded : 0;
         list.forEach((p) => {
           if (p.error && !isAlreadyAssigned(p.error)) reasons.add(p.error);
-          if (isNotEligible(p.error) && p.participantId) ineligibleIds.add(String(p.participantId));
+          if (isNotEligible(p.error) && p.userId) ineligibleIds.add(String(p.userId));
         });
         const msg = error?.data?.message || error?.message;
         if (!list.length && msg) {

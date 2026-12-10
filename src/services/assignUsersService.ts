@@ -436,7 +436,7 @@ export interface ReassignParticipantsResult {
   failed: number;
   /** Still queued when the API answered (HTTP 202): not failed, the consumer may still move them */
   pending?: number;
-  participants: Array<{ participantId: string; status: 'SUCCESS' | 'FAILED' | 'INITIATED'; error?: string | null }>;
+  participants: Array<{ userId: string; status: 'SUCCESS' | 'FAILED' | 'INITIATED'; error?: string | null }>;
 }
 
 /**
@@ -447,21 +447,24 @@ export interface ReassignParticipantsResult {
  * same result is on the thrown error's `data`.
  */
 export const reassignParticipants = async (payload: {
-  targetLcId: string;
-  participants: Array<{ participantId: string; sourceLcId: string }>;
+  targetId: string;
+  /** Entity type of the participants being moved (samiksha needs it to find their records) */
+  entityType: string;
+  participants: Array<{ userId: string; sourceId: string }>;
   reason?: string;
 }): Promise<ReassignParticipantsResult> => {
   // One request = one batch. The source LC goes at the top level when every participant shares it, otherwise each
   // participant carries its own.
-  const sources = new Set(payload.participants.map((p) => p.sourceLcId));
+  const sources = new Set(payload.participants.map((p) => p.sourceId));
   const common = sources.size === 1 ? [...sources][0] : undefined;
   const response = await api.post<{ result: ReassignParticipantsResult & { status?: string } }>(
     API_ENDPOINTS.REASSIGN_PARTICIPANTS,
     {
-      ...(common ? { sourceLcId: common } : {}),
-      targetLcId: payload.targetLcId,
+      ...(common ? { sourceId: common } : {}),
+      targetId: payload.targetId,
+      entityType: payload.entityType,
       reason: payload.reason,
-      participants: payload.participants.map((p) => (common ? { participantId: p.participantId } : p)),
+      participants: payload.participants.map((p) => (common ? { userId: p.userId } : p)),
     },
   );
   const result = response.data.result;
@@ -469,7 +472,7 @@ export const reassignParticipants = async (payload: {
 
   // Still queued when the API answered (202): rows not finished yet are reported as pending, not as failed
   const participants = result.participants.map((r: any) => ({
-    participantId: String(r.participantId),
+    userId: String(r.userId),
     status: r.status === 'SUCCESS' || r.status === 'FAILED' ? r.status : 'INITIATED',
     error: r.error,
   })) as ReassignParticipantsResult['participants'];
