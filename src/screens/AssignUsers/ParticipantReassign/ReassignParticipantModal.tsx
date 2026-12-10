@@ -9,6 +9,7 @@ import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
 import { theme } from '@config/theme';
 import { filterStyles } from '@components/Filter/Styles';
 import { REASSIGNMENT_REASONS } from './DestinationPolicy/constants';
+import { DestinationPolicyStyles } from './DestinationPolicy/Styles';
 
 export type ReassignParticipant = {
   id: string;
@@ -30,8 +31,8 @@ type Props = {
   onConfirm?: (data: { participants: ReassignParticipant[]; targetLcId: string; reason: string }) => boolean | void | Promise<boolean | void>;
 };
 
-// White fields with the same #D4D4D4 border as the Step 2 filters
-const whiteInput = { ...filterStyles.input, bg: '#FFFFFF', borderColor: '#D4D4D4' };
+// White fields with the same border as the Step 2 filters (defined once, in the Step 2 styles)
+const whiteInput = DestinationPolicyStyles.input;
 
 const K = 'admin.assignUsers.participantReassign.reassignModal';
 

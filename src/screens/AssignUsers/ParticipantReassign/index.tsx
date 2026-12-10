@@ -39,6 +39,7 @@ import { reassignParticipants, getMappedLCsForSupervisor } from '../../../servic
 import { getUsersList } from '../../../services/usersService';
 import { ParticipantReassignStyles as styles } from './Styles';
 import DestinationPolicy from './DestinationPolicy';
+import { DestinationPolicyStyles } from './DestinationPolicy/Styles';
 import ReassignParticipantModal, { type ReassignParticipant } from './ReassignParticipantModal';
 
 declare const process: { env: { [key: string]: string | undefined } } | undefined;
@@ -210,7 +211,7 @@ const ParticipantReassign = () => {
         attr: 'fromLC',
         // Opens the shared paginated "choose LC" modal; its title comes from placeholderKey
         type: 'paginated-select' as const,
-        bg: '#FFFFFF',
+        bg: DestinationPolicyStyles.input.bg,
         placeholderKey: 'admin.assignUsers.participantReassign.allLCs',
         fetchFn: fetchLCsForSelect,
         // Re-query only when the scope changes (not when the per-LC participant data loads)

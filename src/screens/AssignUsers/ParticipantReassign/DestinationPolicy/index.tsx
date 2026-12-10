@@ -6,6 +6,7 @@ import PaginatedSelect from '@components/PaginatedSelect';
 import { useLanguage } from '@contexts/LanguageContext';
 import { useAuth, useIsSupervisor } from '@contexts/AuthContext';
 import { useParticipantFilterOptions } from '@constants/ASSIGN_USERS_FILTERS';
+import { USER_STATUS } from '@constants/app.constant';
 import { loadLinkageChampions, formatLcCount } from '../lcData';
 import { getSupervisorsByProvince, getMappedLCsForSupervisor, getParticipants } from '../../../../services/assignUsersService';
 import { REASSIGNMENT_REASONS } from './constants';
@@ -73,7 +74,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
     // Only real coach entries count as assigned (an entry without a userId is not a coach)
     ids: new Set<string>(rows.map((lc: any) => String(lc.userId || '')).filter(Boolean)),
     // Coaches (LCs) mapped to the supervisor that are not inactive
-    activeCoaches: rows.filter((lc: any) => String(lc.status || 'ACTIVE') !== 'INACTIVE').length,
+    activeCoaches: rows.filter((lc: any) => String(lc.status || USER_STATUS.ACTIVE) !== USER_STATUS.INACTIVE).length,
   });
 
   // Single-supervisor lookup (fallback only): one programUsers/entities request
@@ -353,7 +354,7 @@ const DestinationPolicy = ({ selectedCount, initialProvince, initialSite, refres
             {...styles.input}
           />
           {reason === 'other' && (
-            <Input {...(styles.input as any)} size="sm" bg="#FFFFFF" borderWidth={1} borderColor="#D4D4D4" mt="$2">
+            <Input {...(styles.input as any)} size="sm" borderWidth={1} mt="$2">
               <InputField
                 value={customReason}
                 onChangeText={setCustomReason}

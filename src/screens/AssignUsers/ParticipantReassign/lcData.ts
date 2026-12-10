@@ -1,3 +1,4 @@
+import { STATUS, USER_STATUS } from '@constants/app.constant';
 import { getUsersList } from '../../../services/usersService';
 import { getMappedParticipantsForLC, getParticipants, getMappedLCsForSupervisor } from '../../../services/assignUsersService';
 
@@ -29,9 +30,9 @@ export const isIneligibleParticipant = (e: any): boolean => {
     );
   return (
     pendingDropout ||
-    st === 'DROPPED_OUT' || st === 'DROPOUT' || st === 'DEACTIVATED' || st === 'INACTIVE' ||
-    st === 'NOT_ELIGIBLE' || st === 'INELIGIBLE' ||
-    acct === 'INACTIVE' || acct === 'DEACTIVATED'
+    st === STATUS.DROPOUT || st === 'DROPOUT' || st === 'DEACTIVATED' || st === USER_STATUS.INACTIVE ||
+    st === STATUS.NOT_ELIGIBLE || st === 'INELIGIBLE' ||
+    acct === USER_STATUS.INACTIVE || acct === 'DEACTIVATED'
   );
 };
 
