@@ -1,44 +1,16 @@
 import React from 'react';
-import { Pressable, Text, LucideIcon, Menu } from '@ui';
+import { Pressable, Text, LucideIcon } from '@ui';
 import { ColumnDef } from '@app-types/components';
 import { TYPOGRAPHY } from '@constants/TYPOGRAPHY';
 import { theme } from '@config/theme';
-import { styles as dataTableStyles } from '@components/DataTable/Styles';
-import { MenuItemData } from '@components/ui/Menu';
 import { StatusBadge } from '../TemplateManagement/TemplatesTableConfig';
 import { ProvinceRow, SiteRow } from '../../services/locationService';
 
 export interface LocationActionHandlers<T> {
-  onView: (row: T) => void;
   onEdit: (row: T) => void;
 }
 
 const cellText = { ...TYPOGRAPHY.paragraph, fontSize: '$sm', color: '$textForeground' } as const;
-
-const trigger = (triggerProps: any) => (
-  <Pressable {...triggerProps} {...dataTableStyles.customTrigger}>
-    <LucideIcon name="MoreVertical" size={20} color={theme.tokens.colors.textForeground} />
-  </Pressable>
-);
-
-const getMenuItems = (kind: 'province' | 'site'): MenuItemData[] => [
-  {
-    key: 'view',
-    label: `admin.locations.actionMenu.${kind}.view`,
-    textValue: kind === 'province' ? 'View Province' : 'View Site',
-    iconName: 'Eye',
-    iconColor: theme.tokens.colors.textMutedForeground,
-    iconSizeValue: 16,
-  },
-  {
-    key: 'edit',
-    label: `admin.locations.actionMenu.${kind}.edit`,
-    textValue: kind === 'province' ? 'Edit Province' : 'Edit Site',
-    iconName: 'Pencil',
-    iconColor: theme.tokens.colors.textMutedForeground,
-    iconSizeValue: 16,
-  },
-];
 
 const ActionsMenu = <T,>({
   row,
@@ -49,16 +21,14 @@ const ActionsMenu = <T,>({
   handlers: LocationActionHandlers<T>;
   kind: 'province' | 'site';
 }) => (
-  <Menu
-    items={getMenuItems(kind)}
-    placement="bottom right"
-    offset={5}
-    trigger={trigger}
-    onSelect={(key: string) => {
-      if (key === 'view') handlers.onView(row);
-      else if (key === 'edit') handlers.onEdit(row);
-    }}
-  />
+  <Pressable
+    onPress={() => handlers.onEdit(row)}
+    flexDirection="row"
+    alignItems="center"
+    justifyContent="center"
+    accessibilityLabel={kind === 'province' ? 'Edit Province' : 'Edit Site'}>
+    <LucideIcon name="Pencil" size={16} color={theme.tokens.colors.textMutedForeground} />
+  </Pressable>
 );
 
 const statusOf = (status: string) => (status === 'ACTIVE' ? 'Active' : 'Inactive');

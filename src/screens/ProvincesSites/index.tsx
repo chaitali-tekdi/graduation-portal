@@ -131,7 +131,6 @@ const ProvincesSitesScreen = () => {
   const provinceColumns = useMemo(
     () =>
       getProvinceColumns({
-        onView: row => setModal({ kind: 'province', mode: 'view', id: row.id }),
         onEdit: row => setModal({ kind: 'province', mode: 'edit', id: row.id }),
       }),
     [],
@@ -139,7 +138,6 @@ const ProvincesSitesScreen = () => {
   const siteColumns = useMemo(
     () =>
       getSiteColumns({
-        onView: row => setModal({ kind: 'site', mode: 'view', id: row.id }),
         onEdit: row => setModal({ kind: 'site', mode: 'edit', id: row.id }),
       }),
     [],

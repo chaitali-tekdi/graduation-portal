@@ -7,7 +7,7 @@ import { LocationStatus, ProvinceRow, getLocationDetails } from '../../services/
 import FormActions from './FormActions';
 import { getProvinceSchema, getSiteSchema } from './schemas';
 
-export type ModalMode = 'create' | 'edit' | 'view';
+export type ModalMode = 'create' | 'edit';
 
 export interface LocationFormValues {
   name: string;
@@ -42,7 +42,6 @@ const LocationFormModal: React.FC<LocationFormModalProps> = ({
 }) => {
   const { t } = useLanguage();
   const isCreate = mode === 'create';
-  const isView = mode === 'view';
   const isSite = kind === 'site';
 
   const [values, setValues] = useState<Record<string, string>>(EMPTY);
@@ -137,16 +136,12 @@ const LocationFormModal: React.FC<LocationFormModalProps> = ({
 
   const title = isSite
     ? t(
-        isCreate ? 'admin.locations.addSiteTitle' : isView ? 'admin.locations.viewSiteTitle' : 'admin.locations.editSiteTitle',
-        isCreate ? 'Add New Site' : isView ? 'Site Details' : 'Edit Site',
+        isCreate ? 'admin.locations.addSiteTitle' : 'admin.locations.editSiteTitle',
+        isCreate ? 'Add New Site' : 'Edit Site',
       )
     : t(
-        isCreate
-          ? 'admin.locations.addProvinceTitle'
-          : isView
-          ? 'admin.locations.viewProvinceTitle'
-          : 'admin.locations.editProvinceTitle',
-        isCreate ? 'Add New Province' : isView ? 'Province Details' : 'Edit Province',
+        isCreate ? 'admin.locations.addProvinceTitle' : 'admin.locations.editProvinceTitle',
+        isCreate ? 'Add New Province' : 'Edit Province',
       );
   const saveText = isCreate
     ? t(isSite ? 'admin.locations.saveSite' : 'admin.locations.saveProvince', isSite ? 'Save Site' : 'Save Province')
@@ -175,15 +170,14 @@ const LocationFormModal: React.FC<LocationFormModalProps> = ({
             onFieldChange={handleFieldChange}
             optionsMap={optionsMap}
             disabled={isSubmitting}
-            mode={isView ? 'preview' : undefined}
             t={formT}
             _input={INPUT_STYLE}
             firstNameRef={firstFieldRef}
           />
         )}
         <FormActions
-          cancelText={isView ? t('common.close', 'Close') : t('common.cancel', 'Cancel')}
-          confirmText={isView ? undefined : saveText}
+          cancelText={t('common.cancel', 'Cancel')}
+          confirmText={saveText}
           isSubmitting={isSubmitting}
           onCancel={onClose}
           onConfirm={handleSubmit}
